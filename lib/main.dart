@@ -5988,11 +5988,6 @@ Widget buildSecurityLabelChip({
   String? bgColor,
   bool isFallback = false,
 }) {
-  Log.d(
-    'SecurityLabel',
-    'Displaying security label chip in UI: "$text" '
-        '(isFallback: $isFallback, fgColor: $fgColor, bgColor: $bgColor)',
-  );
   final resolvedBgColor =
       parseCssColorForSecurityLabel(bgColor) ?? Colors.grey.shade700;
   final resolvedFgColor =

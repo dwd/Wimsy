@@ -406,7 +406,7 @@ void main() {
     );
 
     testWidgets(
-      'logs displayed security label chip in UI',
+      'renders security label chips without logging',
       (WidgetTester tester) async {
         final logs = <String>[];
         final sub = Log.messages.listen(logs.add);
@@ -414,11 +414,18 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: buildSecurityLabelChip(
-                text: 'NATO UNCLASSIFIED',
-                fgColor: 'white',
-                bgColor: 'green',
-                isFallback: false,
+              body: Column(
+                children: [
+                  buildSecurityLabelChip(
+                    text: 'NATO UNCLASSIFIED',
+                    fgColor: 'white',
+                    bgColor: 'green',
+                  ),
+                  buildSecurityLabelChip(
+                    text: 'UNVERIFIED',
+                    isFallback: true,
+                  ),
+                ],
               ),
             ),
           ),
@@ -426,14 +433,14 @@ void main() {
 
         sub.cancel();
 
+        expect(find.text('NATO UNCLASSIFIED'), findsOneWidget);
+        expect(find.text('UNVERIFIED'), findsOneWidget);
+        expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
         expect(
           logs.any(
-            (msg) =>
-                msg.contains('Displaying security label chip in UI:') &&
-                msg.contains('NATO UNCLASSIFIED') &&
-                msg.contains('isFallback: false'),
+            (msg) => msg.contains('Displaying security label chip in UI:'),
           ),
-          isTrue,
+          isFalse,
         );
       },
     );
