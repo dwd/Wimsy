@@ -48,8 +48,10 @@ class _GeolocatorProvider implements DeviceLocationProvider {
   @override
   Future<Position> getCurrentPosition(Duration timeout) =>
       Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.best,
-        timeLimit: timeout,
+        locationSettings: LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: timeout,
+        ),
       );
 }
 
