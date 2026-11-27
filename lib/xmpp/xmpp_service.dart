@@ -60,6 +60,7 @@ import 'jid_discovery.dart';
 import 'chat_message_mutations.dart';
 import 'pep_publish.dart';
 import 'message_intent_builder.dart';
+import 'message_location.dart';
 import 'message_stanza_parser.dart';
 import 'startup_fetch_helpers.dart';
 import 'vcard_utils.dart';
@@ -2837,7 +2838,9 @@ class XmppService extends ChangeNotifier {
       _setError('Joining bookmarked rooms is not supported yet.');
       return;
     }
-    final trimmed = text.trim();
+    final trimmed = text.trim().isEmpty && location != null
+        ? locationMessageBody(location)
+        : text.trim();
     if (trimmed.isEmpty && location == null) {
       return;
     }
@@ -3505,7 +3508,9 @@ class XmppService extends ChangeNotifier {
       _setError('Not connected.');
       return;
     }
-    final trimmed = text.trim();
+    final trimmed = text.trim().isEmpty && location != null
+        ? locationMessageBody(location)
+        : text.trim();
     if (trimmed.isEmpty && location == null) {
       return;
     }

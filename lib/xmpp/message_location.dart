@@ -2,6 +2,17 @@ import 'package:xml/xml.dart' as xml;
 
 import '../location/geoloc.dart';
 
+/// Supplies a readable body for clients that do not understand XEP-0080.
+String locationMessageBody(GeoLocation location) {
+  final lat = location.lat;
+  final lon = location.lon;
+  if (lat == null || lon == null) return 'Shared location';
+  String coordinate(double value) => value.toString().contains('e')
+      ? value.toStringAsFixed(15)
+      : value.toString();
+  return 'Shared location: geo:${coordinate(lat)},${coordinate(lon)}';
+}
+
 /// Extracts an inline XEP-0080 payload from a message or forwarded message.
 /// Malformed payloads are ignored rather than disrupting message processing.
 GeoLocation? locationFromMessageXml(String source) {
