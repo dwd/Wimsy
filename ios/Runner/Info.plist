@@ -49,6 +49,10 @@
 	<string>Allow Wimsy to take a profile photo.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Allow Wimsy to record audio for calls.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Allow Wimsy to access your precise location when you choose to share it.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Allow Wimsy to access your location when you choose to share it.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Allow Wimsy to select a profile photo.</string>
 </dict>

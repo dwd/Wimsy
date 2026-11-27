@@ -3,11 +3,17 @@ import 'dart:convert';
 import 'package:spiffing/spiffing.dart' as spiffing;
 import 'package:xmpp_stone/xmpp_stone.dart';
 
+import '../location/geoloc.dart';
 import 'message_intent_builder.dart';
+import 'message_location.dart';
 import 'webxdc.dart';
 
 class MessageStanzaParser {
   const MessageStanzaParser();
+
+  /// Extracts an inline location, including from forwarded message wrappers.
+  GeoLocation? extractLocation(XmppElement stanza) =>
+      locationFromMessageXml(stanza.buildXmlString());
 
   static const _replyNs = 'urn:xmpp:reply:0';
   // XEP-0428 renamed its namespace from `urn:xmpp:feature-fallback:0` to
@@ -445,6 +451,10 @@ class _FallbackRange {
 SecurityLabelInfo? parseSecurityLabelElement(XmppElement securityLabel) {
   final parsed = _tryParseLabelMarking(securityLabel);
   if (parsed != null) {
+    Log.d(
+      'SecurityLabel',
+      'Parsed security label from policy: "${parsed.text}" (fgColor: ${parsed.fgColor})',
+    );
     return parsed;
   }
   final marking = securityLabel.getChild('displaymarking');
@@ -454,6 +464,10 @@ SecurityLabelInfo? parseSecurityLabelElement(XmppElement securityLabel) {
   }
   final fgColor = marking?.getAttribute('fgcolor')?.value?.trim();
   final bgColor = marking?.getAttribute('bgcolor')?.value?.trim();
+  Log.d(
+    'SecurityLabel',
+    'Parsed security label from fallback displaymarking: "$text" (fgColor: $fgColor, bgColor: $bgColor)',
+  );
   return SecurityLabelInfo(
     text: text,
     fgColor: (fgColor == null || fgColor.isEmpty) ? null : fgColor,

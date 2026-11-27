@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spiffing/spiffing.dart' as spiffing;
+import 'package:wimsy/location/geoloc.dart';
 import 'package:wimsy/xmpp/message_stanza_parser.dart';
 import 'package:xmpp_stone/xmpp_stone.dart';
 
@@ -32,6 +33,34 @@ XmppElement _forwardedMessageContainer(String name, XmppElement messageChild) {
 
 void main() {
   final parser = MessageStanzaParser();
+
+  test('extractLocation handles direct and forwarded locations', () {
+    final location = GeoLocation(lat: 51.5, lon: -0.12, text: 'Here');
+    final stanza = _chatStanza(id: 'loc', from: 'a@b/r', to: 'c@d/r');
+    stanza.addChild(location.toXmppElement());
+    expect(parser.extractLocation(stanza)?.lat, 51.5);
+    final forwarded = _chatStanza(id: 'f', from: 'a@b/r', to: 'c@d/r');
+    forwarded.addChild(
+      _forwardedMessageContainer('result', location.toXmppElement()),
+    );
+    expect(parser.extractLocation(forwarded)?.lon, -0.12);
+  });
+
+  test('extractLocation ignores invalid and unrelated payloads', () {
+    final stanza = _chatStanza(id: 'bad', from: 'a@b/r', to: 'c@d/r');
+    final invalid = XmppElement()..name = 'geoloc';
+    invalid.addAttribute(XmppAttribute('xmlns', geolocNamespace));
+    invalid.addChild(
+      XmppElement()
+        ..name = 'lat'
+        ..textValue = '999',
+    );
+    stanza.addChild(invalid);
+    expect(parser.extractLocation(stanza), isNull);
+    final unrelated = _chatStanza(id: 'other', from: 'a@b/r', to: 'c@d/r');
+    unrelated.addChild(XmppElement()..name = 'geoloc');
+    expect(parser.extractLocation(unrelated), isNull);
+  });
 
   test('extractReceiptsId and marker helpers parse top-level markers', () {
     final stanza = _chatStanza(
@@ -192,9 +221,7 @@ void main() {
       securityLabel.addChild(displayMarking);
       final labelElement = XmppElement()..name = 'label';
       final essLabel = XmppElement()..name = 'esssecuritylabel';
-      essLabel.addAttribute(
-        XmppAttribute('xmlns', 'urn:xmpp:sec-label:ess:0'),
-      );
+      essLabel.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sec-label:ess:0'));
       essLabel.textValue = base64Data;
       labelElement.addChild(essLabel);
       securityLabel.addChild(labelElement);
@@ -229,9 +256,7 @@ void main() {
       securityLabel.addChild(displayMarking);
       final labelElement = XmppElement()..name = 'label';
       final essLabel = XmppElement()..name = 'esssecuritylabel';
-      essLabel.addAttribute(
-        XmppAttribute('xmlns', 'urn:xmpp:sec-label:ess:0'),
-      );
+      essLabel.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sec-label:ess:0'));
       // Not valid BER for any known policy - decoding must fail cleanly.
       essLabel.textValue = base64.encode(latin1.encode('not a real label'));
       labelElement.addChild(essLabel);
@@ -287,24 +312,21 @@ void main() {
     },
   );
 
-  test(
-    'extractSecurityLabel returns null when displaymarking has no text',
-    () {
-      final stanza = _chatStanza(
-        id: 'm-sl4',
-        from: 'alice@example.com/phone',
-        to: 'bob@example.com/desktop',
-      );
+  test('extractSecurityLabel returns null when displaymarking has no text', () {
+    final stanza = _chatStanza(
+      id: 'm-sl4',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
 
-      final label = XmppElement()..name = 'securitylabel';
-      label.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sec-label:0'));
-      final displayMarking = XmppElement()..name = 'displaymarking';
-      label.addChild(displayMarking);
-      stanza.addChild(label);
+    final label = XmppElement()..name = 'securitylabel';
+    label.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sec-label:0'));
+    final displayMarking = XmppElement()..name = 'displaymarking';
+    label.addChild(displayMarking);
+    stanza.addChild(label);
 
-      expect(parser.extractSecurityLabel(stanza), isNull);
-    },
-  );
+    expect(parser.extractSecurityLabel(stanza), isNull);
+  });
 
   test(
     'extractReplaceId reads message correction from direct forwarded stanza',
@@ -331,25 +353,20 @@ void main() {
     },
   );
 
-  test(
-    'extractRetractId reads a live XEP-0424 retraction request',
-    () {
-      final stanza = _chatStanza(
-        id: 'm-retract-1',
-        from: 'alice@example.com/phone',
-        to: 'bob@example.com/desktop',
-      );
+  test('extractRetractId reads a live XEP-0424 retraction request', () {
+    final stanza = _chatStanza(
+      id: 'm-retract-1',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
 
-      final retract = XmppElement()..name = 'retract';
-      retract.addAttribute(
-        XmppAttribute('xmlns', 'urn:xmpp:message-retract:1'),
-      );
-      retract.addAttribute(XmppAttribute('id', 'orig-456'));
-      stanza.addChild(retract);
+    final retract = XmppElement()..name = 'retract';
+    retract.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:message-retract:1'));
+    retract.addAttribute(XmppAttribute('id', 'orig-456'));
+    stanza.addChild(retract);
 
-      expect(parser.extractRetractId(stanza), 'orig-456');
-    },
-  );
+    expect(parser.extractRetractId(stanza), 'orig-456');
+  });
 
   test('extractRetractId returns null when there is no retract element', () {
     final stanza = _chatStanza(
@@ -362,69 +379,57 @@ void main() {
     expect(parser.extractRetractId(stanza), isNull);
   });
 
-  test(
-    'extractRetractionTombstone reads a plain XEP-0424 MAM tombstone',
-    () {
-      final stanza = _chatStanza(
-        id: 'm-tombstone-1',
-        from: 'alice@example.com/phone',
-        to: 'bob@example.com/desktop',
-      );
+  test('extractRetractionTombstone reads a plain XEP-0424 MAM tombstone', () {
+    final stanza = _chatStanza(
+      id: 'm-tombstone-1',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
 
-      final retracted = XmppElement()..name = 'retracted';
-      retracted.addAttribute(
-        XmppAttribute('xmlns', 'urn:xmpp:message-retract:1'),
-      );
-      retracted.addAttribute(
-        XmppAttribute('stamp', '2019-09-20T23:09:32Z'),
-      );
-      stanza.addChild(retracted);
+    final retracted = XmppElement()..name = 'retracted';
+    retracted.addAttribute(
+      XmppAttribute('xmlns', 'urn:xmpp:message-retract:1'),
+    );
+    retracted.addAttribute(XmppAttribute('stamp', '2019-09-20T23:09:32Z'));
+    stanza.addChild(retracted);
 
-      final tombstone = parser.extractRetractionTombstone(stanza);
-      expect(tombstone, isNotNull);
-      expect(tombstone!.isModeration, isFalse);
-      expect(tombstone.stamp, DateTime.parse('2019-09-20T23:09:32Z'));
-      expect(tombstone.reason, isNull);
-    },
-  );
+    final tombstone = parser.extractRetractionTombstone(stanza);
+    expect(tombstone, isNotNull);
+    expect(tombstone!.isModeration, isFalse);
+    expect(tombstone.stamp, DateTime.parse('2019-09-20T23:09:32Z'));
+    expect(tombstone.reason, isNull);
+  });
 
-  test(
-    'extractRetractionTombstone reads a XEP-0425 moderation MAM tombstone '
-    'with a reason',
-    () {
-      final stanza = _chatStanza(
-        id: 'm-tombstone-2',
-        from: 'alice@example.com/phone',
-        to: 'bob@example.com/desktop',
-      );
+  test('extractRetractionTombstone reads a XEP-0425 moderation MAM tombstone '
+      'with a reason', () {
+    final stanza = _chatStanza(
+      id: 'm-tombstone-2',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
 
-      final moderated = XmppElement()..name = 'moderated';
-      moderated.addAttribute(
-        XmppAttribute('xmlns', 'urn:xmpp:message-moderate:0'),
-      );
-      moderated.addAttribute(
-        XmppAttribute('by', 'room@conference.example/mod'),
-      );
-      final retracted = XmppElement()..name = 'retracted';
-      retracted.addAttribute(
-        XmppAttribute('xmlns', 'urn:xmpp:message-retract:1'),
-      );
-      retracted.addAttribute(
-        XmppAttribute('stamp', '2019-09-20T23:09:32Z'),
-      );
-      moderated.addChild(retracted);
-      final reason = XmppElement()..name = 'reason';
-      reason.textValue = 'Insults';
-      moderated.addChild(reason);
-      stanza.addChild(moderated);
+    final moderated = XmppElement()..name = 'moderated';
+    moderated.addAttribute(
+      XmppAttribute('xmlns', 'urn:xmpp:message-moderate:0'),
+    );
+    moderated.addAttribute(XmppAttribute('by', 'room@conference.example/mod'));
+    final retracted = XmppElement()..name = 'retracted';
+    retracted.addAttribute(
+      XmppAttribute('xmlns', 'urn:xmpp:message-retract:1'),
+    );
+    retracted.addAttribute(XmppAttribute('stamp', '2019-09-20T23:09:32Z'));
+    moderated.addChild(retracted);
+    final reason = XmppElement()..name = 'reason';
+    reason.textValue = 'Insults';
+    moderated.addChild(reason);
+    stanza.addChild(moderated);
 
-      final tombstone = parser.extractRetractionTombstone(stanza);
-      expect(tombstone, isNotNull);
-      expect(tombstone!.isModeration, isTrue);
-      expect(tombstone.moderatedBy, 'room@conference.example/mod');
-      expect(tombstone.reason, 'Insults');
-    },
-  );
+    final tombstone = parser.extractRetractionTombstone(stanza);
+    expect(tombstone, isNotNull);
+    expect(tombstone!.isModeration, isTrue);
+    expect(tombstone.moderatedBy, 'room@conference.example/mod');
+    expect(tombstone.reason, 'Insults');
+  });
 
   test(
     'extractRetractionTombstone returns null when there is no tombstone',
@@ -671,37 +676,31 @@ void main() {
     },
   );
 
-  test(
-    'isWebxdcWidgetOffer is true for a sims media-sharing descriptor '
-    'declaring the webxdc media type',
-    () {
-      final stanza = _chatStanza(
-        id: 'wx9',
-        from: 'alice@example.com/phone',
-        to: 'bob@example.com/desktop',
-      );
-      final thread = XmppElement()..name = 'thread';
-      thread.textValue = '018fe972-ea89-7f4b-90f8-729b85b7f32d';
-      stanza.addChild(thread);
+  test('isWebxdcWidgetOffer is true for a sims media-sharing descriptor '
+      'declaring the webxdc media type', () {
+    final stanza = _chatStanza(
+      id: 'wx9',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
+    final thread = XmppElement()..name = 'thread';
+    thread.textValue = '018fe972-ea89-7f4b-90f8-729b85b7f32d';
+    stanza.addChild(thread);
 
-      final sims = XmppElement()..name = 'sims';
-      sims.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sims:1'));
-      final file = XmppElement()..name = 'file';
-      file.addAttribute(
-        XmppAttribute(
-          'xmlns',
-          'urn:xmpp:jingle:apps:file-transfer:5',
-        ),
-      );
-      final mediaType = XmppElement()..name = 'media-type';
-      mediaType.textValue = 'application/webxdc+zip';
-      file.addChild(mediaType);
-      sims.addChild(file);
-      stanza.addChild(sims);
+    final sims = XmppElement()..name = 'sims';
+    sims.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sims:1'));
+    final file = XmppElement()..name = 'file';
+    file.addAttribute(
+      XmppAttribute('xmlns', 'urn:xmpp:jingle:apps:file-transfer:5'),
+    );
+    final mediaType = XmppElement()..name = 'media-type';
+    mediaType.textValue = 'application/webxdc+zip';
+    file.addChild(mediaType);
+    sims.addChild(file);
+    stanza.addChild(sims);
 
-      expect(parser.isWebxdcWidgetOffer(stanza), isTrue);
-    },
-  );
+    expect(parser.isWebxdcWidgetOffer(stanza), isTrue);
+  });
 
   test('isWebxdcWidgetOffer is false without a thread id', () {
     final stanza = _chatStanza(

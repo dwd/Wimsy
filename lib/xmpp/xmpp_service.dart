@@ -12,6 +12,9 @@ import 'package:xml/xml.dart' as xmlpkg;
 import 'package:xmpp_stone/xmpp_stone.dart';
 
 import '../deployment_defaults.dart';
+import '../location/geoloc.dart';
+import '../location/location_events.dart';
+import '../location/location_pep.dart';
 import '../models/chat_message.dart';
 import '../models/contact_entry.dart';
 import '../models/keepalive_tuning.dart';
@@ -152,6 +155,7 @@ class XmppService extends ChangeNotifier {
       extractReactionUpdate: _messageStanzaParser.extractReactionUpdate,
       reactionChatTarget: _reactionChatTarget,
       extractOobInfoFromStanza: _messageStanzaParser.extractOobInfo,
+      extractLocation: _messageStanzaParser.extractLocation,
       extractReplyPayload: _messageStanzaParser.extractReplyPayload,
       extractSecurityLabel: _messageStanzaParser.extractSecurityLabel,
       isArchivedStanza: _isArchivedStanza,
@@ -174,6 +178,113 @@ class XmppService extends ChangeNotifier {
   late final MessageIntentBuilder _messageIntentBuilder;
   late final MamCoordinator _mamCoordinator;
   late final ControlMessageOutbox _controlMessageOutbox;
+
+  LocationEventTracker _locationTracker = LocationEventTracker();
+  Future<void> _locationOperations = Future.value();
+  int _locationSession = 0;
+  LocationPepSendIq? _locationSendIqForTesting;
+
+  /// Current PEP locations, keyed by publisher bare JID. Not persisted.
+  Map<String, LocationEvent> get currentLocations => _locationTracker.current;
+
+  /// Publishes only after confirming the server's roster-group access policy.
+  /// The node must already exist and support owner configuration and options.
+  Future<bool> publishLocation(
+    GeoLocation location, {
+    required Iterable<String> groups,
+  }) => _queueLocationOperation(location, groups);
+
+  /// Publishes an empty location; previously delivered locations remain exposed.
+  Future<bool> stopLocation({required Iterable<String> groups}) =>
+      _queueLocationOperation(GeoLocation(), groups);
+
+  Future<bool> _queueLocationOperation(
+    GeoLocation location,
+    Iterable<String> groups,
+  ) {
+    final allowed = groups.toSet();
+    if (allowed.isEmpty || allowed.any((group) => group.trim().isEmpty)) {
+      throw ArgumentError.value(
+        groups, 'groups', 'Must contain non-empty group names',
+      );
+    }
+    final session = _locationSession;
+    final self = _currentUserBareJid;
+    final connection = _connection;
+    final testSend = _locationSendIqForTesting;
+    final result = _locationOperations.then((_) async {
+      if (self == null ||
+          _status != XmppStatus.connected ||
+          session != _locationSession ||
+          (connection == null && testSend == null)) {
+        return false;
+      }
+      Future<IqStanza?> send(IqStanza iq) async {
+        if (session != _locationSession ||
+            _status != XmppStatus.connected ||
+            (testSend == null && !identical(connection, _connection))) {
+          return null;
+        }
+        final response = testSend != null
+            ? await testSend(iq)
+            : await _sendLocationIq(connection!, iq);
+        if (session != _locationSession ||
+            _status != XmppStatus.connected ||
+            (testSend == null && !identical(connection, _connection))) {
+          return null;
+        }
+        final from = response?.fromJid;
+        if (from != null && from.fullJid != self) return null;
+        return response;
+      }
+      return LocationPep(
+        selfBareJid: self, sendIq: send,
+      ).publish(location, groups: allowed);
+    });
+    _locationOperations = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  Future<IqStanza?> _sendLocationIq(Connection connection, IqStanza iq) async {
+    final response = Completer<IqStanza?>();
+    final subscription = connection.inStanzasStream.listen((stanza) {
+      if (stanza is IqStanza &&
+          stanza.id == iq.id &&
+          (stanza.type == IqStanzaType.RESULT ||
+              stanza.type == IqStanzaType.ERROR) &&
+          !response.isCompleted) {
+        response.complete(stanza);
+      }
+    });
+    try {
+      connection.writeStanza(iq);
+      return await response.future.timeout(
+        const Duration(seconds: 10), onTimeout: () => null,
+      );
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
+  void _handleLocationStanza(AbstractStanza stanza) {
+    if (stanza is! MessageStanza || stanza.type == MessageStanzaType.GROUPCHAT) return;
+    var changed = false;
+    for (final event in parseLocationXmppEvents(stanza)) {
+      if (_locationTracker.apply(event)) changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
+  @visibleForTesting
+  void handleLocationStanzaForTesting(AbstractStanza stanza) =>
+      _handleLocationStanza(stanza);
+
+  @visibleForTesting
+  void setLocationTransportForTesting(String selfBareJid, LocationPepSendIq sendIq) {
+    _currentUserBareJid = selfBareJid;
+    _status = XmppStatus.connected;
+    _locationSendIqForTesting = sendIq;
+  }
 
   // Learned set of `pubsub#*` config field `var` names each private PEP
   // node's own configuration form advertises, keyed by node name. Populated
@@ -2483,6 +2594,7 @@ class XmppService extends ChangeNotifier {
   }
 
   void clearCache({bool persist = true}) {
+    _locationTracker = LocationEventTracker();
     _contacts.clear();
     _bookmarks.clear();
     _messages.clear();
@@ -2713,17 +2825,20 @@ class XmppService extends ChangeNotifier {
     return null;
   }
 
+  /// Sends a direct message with an optional inline XEP-0080 location.
+  /// Locations cannot currently be sent when encryption is enabled.
   void sendMessage({
     required String toBareJid,
     required String text,
     ReplyReference? reply,
+    GeoLocation? location,
   }) {
     if (isBookmark(toBareJid)) {
       _setError('Joining bookmarked rooms is not supported yet.');
       return;
     }
     final trimmed = text.trim();
-    if (trimmed.isEmpty) {
+    if (trimmed.isEmpty && location == null) {
       return;
     }
     final connection = _connection;
@@ -2739,6 +2854,10 @@ class XmppService extends ChangeNotifier {
     final encryptionManager = _encryptionManager;
     if (encryptionManager != null &&
         encryptionManager.isEncryptionEnabled(_bareJid(toBareJid))) {
+      if (location != null) {
+        _setError('Sending locations in encrypted messages is not supported.');
+        return;
+      }
       // Encryption requires an async round-trip through the OMEMO2 backend
       // (X3DH/session setup can involve fetching peer bundles over PEP), so
       // this path is handled separately from the plaintext fast path below.
@@ -2761,6 +2880,9 @@ class XmppService extends ChangeNotifier {
       body: trimmed,
       reply: reply,
     );
+    if (location != null) {
+      stanza.addChild(location.toXmppElement());
+    }
     _writeOrQueueMessage(stanza);
     if (pendingLabel != null) {
       setPendingSecurityLabel(toBareJid, null);
@@ -3372,13 +3494,19 @@ class XmppService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void sendRoomMessage(String roomJid, String text, {ReplyReference? reply}) {
+  /// Sends a room message with an optional inline XEP-0080 location.
+  void sendRoomMessage(
+    String roomJid,
+    String text, {
+    ReplyReference? reply,
+    GeoLocation? location,
+  }) {
     if (_mucManager == null && _currentUserBareJid == null) {
       _setError('Not connected.');
       return;
     }
     final trimmed = text.trim();
-    if (trimmed.isEmpty) {
+    if (trimmed.isEmpty && location == null) {
       return;
     }
     final normalized = _bareJid(roomJid);
@@ -3387,6 +3515,9 @@ class XmppService extends ChangeNotifier {
     final stanza = MessageStanza(messageId, MessageStanzaType.GROUPCHAT);
     stanza.toJid = Jid.fromFullJid(normalized);
     stanza.body = payloadBody;
+    if (location != null) {
+      stanza.addChild(location.toXmppElement());
+    }
     if (reply != null) {
       stanza.addChild(_buildReplyElement(reply));
       stanza.addChild(
@@ -10381,6 +10512,7 @@ class XmppService extends ChangeNotifier {
       _handleDisplayedSyncStanza(stanza);
       _handleRecentReactionsStanza(stanza);
       _handlePepNodeConfigurationStanza(stanza);
+      _handleLocationStanza(stanza);
       _pepManager?.handleStanza(stanza);
       _pepCapsManager?.handleStanza(stanza);
       _bookmarksManager?.handleStanza(stanza);
@@ -11510,6 +11642,7 @@ class XmppService extends ChangeNotifier {
         }
         if (body.trim().isEmpty &&
             (oobUrl == null || oobUrl.isEmpty) &&
+            _messageStanzaParser.extractLocation(message.messageStanza) == null &&
             invite == null) {
           continue;
         }
@@ -11658,6 +11791,7 @@ class XmppService extends ChangeNotifier {
       }
       if (body.trim().isEmpty &&
           (oobUrl == null || oobUrl.isEmpty) &&
+          _messageStanzaParser.extractLocation(message.messageStanza) == null &&
           invite == null) {
         return;
       }
@@ -13578,6 +13712,9 @@ class XmppService extends ChangeNotifier {
   }
 
   Future<void> _safeClose({required bool preserveCache}) async {
+    _locationSession++;
+    _locationTracker = LocationEventTracker();
+    _locationSendIqForTesting = null;
     // Cancel any pending retry timer so it doesn't fire during teardown.
     _connectRetryTimer?.cancel();
     _connectRetryTimer = null;
@@ -14481,6 +14618,10 @@ class XmppService extends ChangeNotifier {
           body: message.body,
           reply: reply,
         );
+      }
+      final location = message.location;
+      if (location != null) {
+        stanza.addChild(location.toXmppElement());
       }
       if (resend.isRoom) {
         _roomMessagePersistor?.call(

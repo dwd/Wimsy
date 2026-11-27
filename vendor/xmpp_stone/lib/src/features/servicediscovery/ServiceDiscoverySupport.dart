@@ -3,6 +3,7 @@ const List<String> SERVICE_DISCOVERY_SUPPORT_LIST = [
   'http://jabber.org/protocol/ibb',
   'urn:xmpp:blocking',
   'urn:xmpp:avatar:metadata+notify',
+  'http://jabber.org/protocol/geoloc+notify',
   'urn:xmpp:jingle:1',
   'urn:xmpp:jingle-message:0',
   'urn:xmpp:jingle:apps:rtp:1',

@@ -377,5 +377,65 @@ void main() {
         expect(editor.langTag, 'en');
       },
     );
+
+    testWidgets(
+      'logs displayed security label in editor',
+      (WidgetTester tester) async {
+        final logs = <String>[];
+        final sub = Log.messages.listen(logs.add);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => LegacyMaterialBridge(child: child!),
+            home: SecurityLabelEditorScreen(policies: [policyOption1]),
+          ),
+        );
+
+        sub.cancel();
+
+        expect(
+          logs.any(
+            (msg) =>
+                msg.contains('Displaying security label in editor:') &&
+                msg.contains('Policy One CONFIDENTIAL') &&
+                msg.contains('1.2.826.0.1.6726289.0.0'),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'logs displayed security label chip in UI',
+      (WidgetTester tester) async {
+        final logs = <String>[];
+        final sub = Log.messages.listen(logs.add);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: buildSecurityLabelChip(
+                text: 'NATO UNCLASSIFIED',
+                fgColor: 'white',
+                bgColor: 'green',
+                isFallback: false,
+              ),
+            ),
+          ),
+        );
+
+        sub.cancel();
+
+        expect(
+          logs.any(
+            (msg) =>
+                msg.contains('Displaying security label chip in UI:') &&
+                msg.contains('NATO UNCLASSIFIED') &&
+                msg.contains('isFallback: false'),
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 }

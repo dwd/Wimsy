@@ -1,5 +1,6 @@
 import 'package:xmpp_stone/xmpp_stone.dart';
 
+import '../location/geoloc.dart';
 import '../models/chat_message.dart';
 import 'jmi.dart';
 import 'webxdc.dart';
@@ -223,6 +224,7 @@ class MessageIntentBuilder {
     required this.extractReactionUpdate,
     required this.reactionChatTarget,
     required this.extractOobInfoFromStanza,
+    this.extractLocation,
     this.extractReplyPayload,
     this.extractSecurityLabel,
     required this.isArchivedStanza,
@@ -244,6 +246,7 @@ class MessageIntentBuilder {
   final ReactionUpdate? Function(MessageStanza stanza) extractReactionUpdate;
   final String Function(String fromBare, String toBare) reactionChatTarget;
   final OobInfo? Function(XmppElement stanza) extractOobInfoFromStanza;
+  final GeoLocation? Function(XmppElement stanza)? extractLocation;
   final ReplyPayloadExtractor? extractReplyPayload;
   // XEP-0258: extracts the `<displaymarking/>` of a `<securitylabel/>`
   // envelope, when present.
@@ -335,6 +338,7 @@ class MessageIntentBuilder {
         webxdcUpdate != null || (threadId != null && isOffer);
     if (!isWebxdcMessage &&
         body.trim().isEmpty &&
+        extractLocation?.call(stanza) == null &&
         (oobUrl == null || oobUrl.isEmpty)) {
       return const [UnhandledMessageIntent(reason: 'empty-body')];
     }

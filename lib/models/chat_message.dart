@@ -1,3 +1,6 @@
+import '../location/geoloc.dart';
+import '../xmpp/message_location.dart';
+
 // The origin of a [ChatMessage], used to distinguish messages replayed
 // from XEP-0313 Message Archive Management (MAM) from ones observed live
 // on the wire. Represented as a plain String (rather than a Dart enum) to
@@ -85,6 +88,11 @@ class ChatMessage {
   final String? oobUrl;
   final String? oobDescription;
   final String? rawXml;
+
+  /// The inline XEP-0080 location preserved in the message's original XML.
+  GeoLocation? get location => rawXml == null || retracted
+      ? null
+      : locationFromMessageXml(rawXml!);
   final String? inviteRoomJid;
   final String? inviteReason;
   final String? invitePassword;
@@ -539,7 +547,12 @@ class ChatMessage {
         to.isEmpty ||
         ts.isEmpty ||
         !hasRawXml ||
-        (!hasBody && !hasOobUrl && !hasInvite && !hasFileTransfer && !hasWebxdc)) {
+        (!hasBody &&
+            !hasOobUrl &&
+            !hasInvite &&
+            !hasFileTransfer &&
+            !hasWebxdc &&
+            (!hasRawXml || locationFromMessageXml(rawXml) == null))) {
       return null;
     }
     final timestamp = DateTime.tryParse(ts);

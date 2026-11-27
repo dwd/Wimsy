@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../av/call_session.dart';
 import '../encryption/encryption_backend.dart';
+import '../location/map_widget.dart';
 import '../models/chat_message.dart';
 import '../xmpp/xmpp_service.dart';
 import '../utils/xep0392_color.dart';
@@ -285,36 +286,32 @@ class MessageBubble extends StatelessWidget {
               securityLabelChip,
               const SizedBox(height: 6),
             ],
-            if (!isReplyPreview &&
-                (message.replyToId ?? '').isNotEmpty) ...[
-              KeyedSubtree(
-                key: replyCardKey,
-                child: _buildReplyCard(context),
-              ),
+            if (!isReplyPreview && (message.replyToId ?? '').isNotEmpty) ...[
+              KeyedSubtree(key: replyCardKey, child: _buildReplyCard(context)),
               const SizedBox(height: 8),
             ],
             if (fileTransferCard != null) ...[
               fileTransferCard,
               const SizedBox(height: 8),
             ],
-            if (inviteCard != null) ...[
-              inviteCard,
-              const SizedBox(height: 8),
-            ],
-            if (callCard != null) ...[
-              callCard,
-              const SizedBox(height: 8),
-            ],
-            if (oobImage != null) ...[
-              oobImage,
-              const SizedBox(height: 8),
-            ],
-            if (webxdcCard != null) ...[
-              webxdcCard,
-              const SizedBox(height: 8),
-            ],
+            if (inviteCard != null) ...[inviteCard, const SizedBox(height: 8)],
+            if (callCard != null) ...[callCard, const SizedBox(height: 8)],
+            if (oobImage != null) ...[oobImage, const SizedBox(height: 8)],
+            if (webxdcCard != null) ...[webxdcCard, const SizedBox(height: 8)],
             if (oobFileCard != null) ...[
               oobFileCard,
+              const SizedBox(height: 8),
+            ],
+            if (message.location case final location?) ...[
+              LocationMapPreview(
+                location: location,
+                locations: {
+                  for (final entry in service.currentLocations.entries)
+                    if (entry.value.location != null)
+                      entry.key: entry.value.location!,
+                },
+                interactive: interactive && !isReplyPreview,
+              ),
               const SizedBox(height: 8),
             ],
             if (message.callSid != null)
@@ -330,10 +327,7 @@ class MessageBubble extends StatelessWidget {
               )
             else if (_meCommandAction(message.body) != null)
               SelectableText(
-                _formatMeCommand(
-                  senderName,
-                  _meCommandAction(message.body)!,
-                ),
+                _formatMeCommand(senderName, _meCommandAction(message.body)!),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: textColor,
                   fontStyle: FontStyle.italic,

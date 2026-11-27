@@ -23,6 +23,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'av/call_session.dart';
 import 'av/camera_device.dart';
 import 'keepalive_settings_screen.dart';
+import 'location/device_location.dart';
+import 'location/map_widget.dart';
 import 'login_screen.dart';
 import 'login_link.dart';
 import 'pep_explorer_screen.dart';
@@ -1510,16 +1512,16 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                                           decoration: BoxDecoration(
                                             color: theme.colorScheme.primary
                                                 .withValues(alpha: 0.1),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
                                           ),
                                           child: Text(
                                             'ROOM',
                                             style: theme.textTheme.labelSmall
                                                 ?.copyWith(
-                                                  color: theme
-                                                      .colorScheme
-                                                      .primary,
+                                                  color:
+                                                      theme.colorScheme.primary,
                                                   letterSpacing: 0.6,
                                                 ),
                                           ),
@@ -1528,8 +1530,7 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                                     trailing: [
                                       if (!isBookmark)
                                         Text(
-                                          (effectiveStatusText
-                                                      ?.isNotEmpty ==
+                                          (effectiveStatusText?.isNotEmpty ==
                                                   true)
                                               ? effectiveStatusText!
                                               : service.presenceLabelFor(jid),
@@ -1588,8 +1589,7 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                                                     color: theme
                                                         .colorScheme
                                                         .onSurfaceVariant,
-                                                    fontStyle:
-                                                        isOutgoingPreview
+                                                    fontStyle: isOutgoingPreview
                                                         ? FontStyle.italic
                                                         : null,
                                                     fontWeight:
@@ -1607,17 +1607,15 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                                         Text(
                                           contact.groups
                                               .map(
-                                                (group) =>
-                                                    '#${group.trim()}',
+                                                (group) => '#${group.trim()}',
                                               )
                                               .join(' '),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: theme.textTheme.labelSmall
                                               ?.copyWith(
-                                                color: theme
-                                                    .colorScheme
-                                                    .primary,
+                                                color:
+                                                    theme.colorScheme.primary,
                                                 letterSpacing: 0.2,
                                               ),
                                         ),
@@ -1632,8 +1630,9 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                                           ),
                                           decoration: BoxDecoration(
                                             color: theme.colorScheme.primary,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
                                           ),
                                           child: Text(
                                             unreadBadgeText,
@@ -1684,6 +1683,7 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
       platform: theme.platform,
     );
     final isBookmark = activeChat != null && service.isBookmark(activeChat);
+    final contactLocation = service.currentLocations[activeChat]?.location;
     final isNewlyOpenedChat =
         activeChat != null && activeChat != _lastFocusedChat;
     if (isNewlyOpenedChat) {
@@ -1921,6 +1921,28 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                         ? 'Hide chat details'
                         : 'Show chat details',
                   ),
+                if (activeChat != null &&
+                    !isBookmark &&
+                    contactLocation != null)
+                  IconButton(
+                    tooltip: 'View contact location',
+                    icon: const Icon(Icons.location_on),
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: Text('$chatTitle location'),
+                        content: LocationMapPreview(
+                          location: contactLocation,
+                          locations: {
+                            for (final entry in service.currentLocations.entries)
+                              if (entry.value.location != null)
+                                entry.key: entry.value.location!,
+                          },
+                        ),
+                        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+                      ),
+                    ),
+                  ),
                 if (isBookmark && (roomEntry?.joined ?? false))
                   IconButton(
                     onPressed: () => _showInviteDialog(activeChat),
@@ -1982,7 +2004,8 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                   ],
                   const SizedBox(width: 8),
                 ],
-                if (showPresenceMenu && service.bandwidthUpHistory.isNotEmpty) ...[
+                if (showPresenceMenu &&
+                    service.bandwidthUpHistory.isNotEmpty) ...[
                   _BandwidthGraph(
                     upHistory: service.bandwidthUpHistory,
                     downHistory: service.bandwidthDownHistory,
@@ -2482,6 +2505,14 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                           tooltip: 'Add security label',
                         ),
                         const SizedBox(width: 4),
+                        IconButton(
+                          onPressed: canSend && _editingMessageId == null
+                              ? () => _sendLocation(activeChat, isBookmark)
+                              : null,
+                          icon: const Icon(Icons.location_on),
+                          tooltip: 'Share location',
+                        ),
+                        const SizedBox(width: 4),
                         _buildAttachmentButton(
                           context,
                           activeChat,
@@ -2511,6 +2542,48 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
         ],
       ),
     );
+  }
+
+  Future<void> _sendLocation(String activeChat, bool isRoom) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Share your location?'),
+        content: Text(
+          'Send your precise current location to ${isRoom ? 'this room' : activeChat} '
+          'in an unencrypted message? Recipients may save or forward it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Share'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final result = await DeviceLocation().acquire();
+    if (!mounted) return;
+    final location = result.location;
+    if (location == null) {
+      _showSnack(
+        'Could not get a precise location: ${result.failure?.name ?? 'unavailable'}.',
+      );
+      return;
+    }
+    if (isRoom) {
+      widget.service.sendRoomMessage(activeChat, '', location: location);
+    } else {
+      widget.service.sendMessage(
+        toBareJid: activeChat,
+        text: '',
+        location: location,
+      );
+    }
   }
 
   void _sendMessage(String? activeChat) {
@@ -5915,6 +5988,11 @@ Widget buildSecurityLabelChip({
   String? bgColor,
   bool isFallback = false,
 }) {
+  Log.d(
+    'SecurityLabel',
+    'Displaying security label chip in UI: "$text" '
+        '(isFallback: $isFallback, fgColor: $fgColor, bgColor: $bgColor)',
+  );
   final resolvedBgColor =
       parseCssColorForSecurityLabel(bgColor) ?? Colors.grey.shade700;
   final resolvedFgColor =
@@ -6047,6 +6125,16 @@ class _SecurityLabelEditorScreenState extends State<SecurityLabelEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final langTag = _resolveLangTag(context);
+    final displayMarking = _selectedPolicy.spif.displayMarking(
+      _label,
+      langTag: langTag,
+    );
+    Log.d(
+      'SecurityLabel',
+      'Displaying security label in editor: "$displayMarking" '
+          '(policy: ${_selectedPolicy.ref.id}, langTag: "$langTag")',
+    );
     return Scaffold(
       appBar: AppBar(
         title: const Text('Create security label'),
@@ -6086,7 +6174,7 @@ class _SecurityLabelEditorScreenState extends State<SecurityLabelEditorScreen> {
               key: ValueKey(_selectedPolicy.ref.id),
               spif: _selectedPolicy.spif,
               label: _label,
-              langTag: _resolveLangTag(context),
+              langTag: langTag,
               onChanged: (_) => setState(() {}),
             ),
           ],
@@ -7888,6 +7976,9 @@ class _PresenceMenu extends StatelessWidget {
                   ),
                 );
                 break;
+              case _PresenceAction.locationSharing:
+                await _locationSharingDialog(context, service);
+                break;
               case _PresenceAction.csiAuto:
                 service.setCsiOverrideMode(CsiOverrideMode.auto);
                 await preferences.setLowBandwidthMode(false);
@@ -7941,6 +8032,10 @@ class _PresenceMenu extends StatelessWidget {
             const PopupMenuItem(
               value: _PresenceAction.pepExplorer,
               child: Text('PEP explorer...'),
+            ),
+            const PopupMenuItem(
+              value: _PresenceAction.locationSharing,
+              child: Text('Location sharing...'),
             ),
             const PopupMenuDivider(),
             const PopupMenuItem(
@@ -8456,8 +8551,81 @@ enum _PresenceAction {
   encryptionSettings,
   connectionLog,
   pepExplorer,
+  locationSharing,
   clearCacheExit,
   exit,
+}
+
+Future<void> _locationSharingDialog(
+  BuildContext context,
+  XmppService service,
+) async {
+  const group = 'Location';
+  final members = service.contacts
+      .where((contact) => !contact.isBookmark && contact.groups.contains(group))
+      .map((contact) => contact.displayName)
+      .toList();
+  final action = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Location sharing'),
+      content: SingleChildScrollView(
+        child: Text(
+          'Add contacts to the Location group by editing each contact. '
+          'The server controls access using that group and presence subscriptions. '
+          'Current group members: ${members.isEmpty ? 'none' : members.join(', ')}.\n\n'
+          'Publish sends one precise location, not continuous updates. '
+          'Stopping cannot erase locations already received or cached by others.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, 'stop'),
+          child: const Text('Stop sharing'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, 'publish'),
+          child: const Text('Publish location'),
+        ),
+      ],
+    ),
+  );
+  if (action == null || !context.mounted) return;
+  bool success;
+  if (action == 'stop') {
+    success = await service.stopLocation(groups: const [group]);
+  } else {
+    final result = await DeviceLocation().acquire();
+    if (!context.mounted) return;
+    if (result.location == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not get a precise location: ${result.failure?.name ?? 'unavailable'}.',
+          ),
+        ),
+      );
+      return;
+    }
+    success = await service.publishLocation(
+      result.location!,
+      groups: const [group],
+    );
+  }
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        success
+            ? 'Location ${action == 'stop' ? 'sharing stopped' : 'published'}.'
+            : 'Location operation failed. The server must support roster-group PEP access and publish options.',
+      ),
+    ),
+  );
 }
 
 Future<String?> _promptStatus(BuildContext context, String current) async {
