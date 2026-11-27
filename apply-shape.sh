@@ -9,11 +9,8 @@ set -euo pipefail
 # the same host (so `ping` can be used to trivially test the shaping).
 # All other traffic on $IFACE is left untouched.
 
-BW="${1:?Bandwidth required (e.g. 10mbit)}"
-LAT="${2:?Latency required (e.g. 50ms)}"
-LOSS="${3:?Loss required (e.g. 1%)}"
-
 source shape-cfg.sh
+source starlink-volna.sh
 
 echo "[*] Loading IFB module"
 modprobe ifb || true
@@ -42,7 +39,7 @@ tc class add dev "$IFACE" parent 1: classid 1:1  htb rate 10gbit ceil 10gbit
 
 # 1:10 = shaped class for XMPP/QUIC + ICMP echo to host
 tc class add dev "$IFACE" parent 1: classid 1:10 htb rate "$BW" ceil "$BW"
-tc qdisc add dev "$IFACE" parent 1:10 handle 10: netem delay "$LAT" loss "$LOSS"
+tc qdisc add dev "$IFACE" parent 1:10 handle 10: netem $UP_NETEM
 
 # --- IPv6 ---
 
@@ -119,7 +116,7 @@ echo "[*] Setting inbound shaping on ifb0"
 # flow, so a single shaped default class is sufficient.
 tc qdisc add dev ifb0 root handle 2: htb default 20
 tc class add dev ifb0 parent 2: classid 2:20 htb rate "$BW" ceil "$BW"
-tc qdisc add dev ifb0 parent 2:20 handle 20: netem delay "$LAT" loss "$LOSS"
+tc qdisc add dev ifb0 parent 2:20 handle 20: netem $DOWN_NETEM
 
 echo "[*] Done. Active shaping:"
 tc -s qdisc show dev "$IFACE"
