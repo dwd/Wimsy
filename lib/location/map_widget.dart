@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
+import 'package:flutter_map_vector_tiles_mbtiles/flutter_map_vector_tiles_mbtiles.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,8 +9,128 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'geoloc.dart';
 import 'map_tiles.dart';
 
-/// Filesystem path to a raster MBTiles database, supplied at build time.
+/// Filesystem path to an MBTiles database, supplied at build time.
 const defaultMapPath = String.fromEnvironment('MBTILES_PATH');
+
+// Basic OpenMapTiles and Shortbread styling without network fonts or sprites.
+final _vectorTheme = const vt.ThemeReader().read({
+  'version': 8,
+  'name': 'Wimsy offline',
+  'layers': [
+    {
+      'id': 'background',
+      'type': 'background',
+      'paint': {'background-color': '#f4f1e8'},
+    },
+    {
+      'id': 'landcover',
+      'type': 'fill',
+      'source': 'map',
+      'source-layer': 'landcover',
+      'paint': {'fill-color': '#dce8cf'},
+    },
+    {
+      'id': 'landuse',
+      'type': 'fill',
+      'source': 'map',
+      'source-layer': 'landuse',
+      'paint': {'fill-color': '#e3ead7'},
+    },
+    {
+      'id': 'water',
+      'type': 'fill',
+      'source': 'map',
+      'source-layer': 'water',
+      'paint': {'fill-color': '#a8d1e5'},
+    },
+    {
+      'id': 'waterway',
+      'type': 'line',
+      'source': 'map',
+      'source-layer': 'waterway',
+      'paint': {'line-color': '#a8d1e5', 'line-width': 1.5},
+    },
+    {
+      'id': 'buildings',
+      'type': 'fill',
+      'source': 'map',
+      'source-layer': 'building',
+      'paint': {'fill-color': '#d5cdc4'},
+    },
+    {
+      'id': 'roads',
+      'type': 'line',
+      'source': 'map',
+      'source-layer': 'transportation',
+      'paint': {'line-color': '#ffffff', 'line-width': 2},
+    },
+    {
+      'id': 'places',
+      'type': 'symbol',
+      'source': 'map',
+      'source-layer': 'place',
+      'layout': {'text-field': '{name}', 'text-size': 12},
+      'paint': {'text-color': '#333333'},
+    },
+    {
+      'id': 'road-names',
+      'type': 'symbol',
+      'source': 'map',
+      'source-layer': 'transportation_name',
+      'layout': {
+        'text-field': '{name}',
+        'text-size': 11,
+        'symbol-placement': 'line',
+      },
+      'paint': {'text-color': '#555555'},
+    },
+    for (final layer in ['ocean', 'water_polygons'])
+      {
+        'id': 'shortbread-$layer',
+        'type': 'fill',
+        'source': 'map',
+        'source-layer': layer,
+        'paint': {'fill-color': '#a8d1e5'},
+      },
+    {
+      'id': 'shortbread-land',
+      'type': 'fill',
+      'source': 'map',
+      'source-layer': 'land',
+      'paint': {'fill-color': '#e3ead7'},
+    },
+    {
+      'id': 'shortbread-water-lines',
+      'type': 'line',
+      'source': 'map',
+      'source-layer': 'water_lines',
+      'paint': {'line-color': '#a8d1e5', 'line-width': 1.5},
+    },
+    {
+      'id': 'shortbread-buildings',
+      'type': 'fill',
+      'source': 'map',
+      'source-layer': 'buildings',
+      'paint': {'fill-color': '#d5cdc4'},
+    },
+    {
+      'id': 'shortbread-streets',
+      'type': 'line',
+      'source': 'map',
+      'source-layer': 'streets',
+      'paint': {'line-color': '#ffffff', 'line-width': 2},
+    },
+    for (final layer in ['place_labels', 'street_labels'])
+      {
+        'id': 'shortbread-$layer',
+        'type': 'symbol',
+        'source': 'map',
+        'source-layer': layer,
+        'layout': {'text-field': '{name}', 'text-size': 12},
+        'paint': {'text-color': '#333333'},
+      },
+  ],
+});
 
 /// An offline map. Locations without both coordinates are omitted.
 class LocationMap extends StatefulWidget {
@@ -29,18 +151,56 @@ class LocationMap extends StatefulWidget {
 
 class _LocationMapState extends State<LocationMap> {
   TileProvider? _tiles;
+  MbTilesVectorTileProvider? _vectorTiles;
+  int _loadGeneration = 0;
+  bool _loading = false;
 
   @override
   void initState() {
     super.initState();
-    _tiles = openMapTiles(widget.path);
+    _loadMap();
+  }
+
+  Future<void> _loadMap() async {
+    final generation = ++_loadGeneration;
+    _vectorTiles?.dispose();
+    _vectorTiles = null;
+    _tiles = null;
+    _loading = widget.path.isNotEmpty;
+    if (!_loading) return;
+    MbTilesVectorTileProvider? archive;
+    try {
+      archive = await MbTilesVectorTileProvider.open(widget.path);
+      if (!mounted || generation != _loadGeneration) {
+        archive.dispose();
+        return;
+      }
+      if (archive.metadata.isVector) {
+        _vectorTiles = archive;
+      } else {
+        archive.dispose();
+        _tiles = openMapTiles(widget.path);
+      }
+    } catch (_) {
+      archive?.dispose();
+    }
+    if (mounted && generation == _loadGeneration) {
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _loadGeneration++;
+    _vectorTiles?.dispose();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(LocationMap oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.path != widget.path) {
-      _tiles = openMapTiles(widget.path);
+      _loadMap();
     }
   }
 
@@ -54,7 +214,9 @@ class _LocationMapState extends State<LocationMap> {
       return const Center(child: Text('No coordinates available'));
     }
     final tiles = _tiles;
-    if (tiles == null) {
+    final vectorTiles = _vectorTiles;
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (tiles == null && vectorTiles == null) {
       return Center(
         child: Text(
           'Offline map unavailable\n${points.first.latitude}, ${points.first.longitude}',
@@ -66,7 +228,12 @@ class _LocationMapState extends State<LocationMap> {
       key: ValueKey(widget.path),
       options: MapOptions(initialCenter: points.first, initialZoom: 13),
       children: [
-        TileLayer(tileProvider: tiles),
+        if (tiles != null) TileLayer(tileProvider: tiles),
+        if (vectorTiles != null)
+          vt.VectorTileLayer(
+            theme: _vectorTheme,
+            tileProviders: vt.TileProviders({'map': vectorTiles}),
+          ),
         MarkerLayer(
           markers: [
             for (final point in points)
@@ -97,6 +264,23 @@ class _LocationMapState extends State<LocationMap> {
                 ),
           ],
         ),
+        if (vectorTiles != null)
+          const Positioned(
+            bottom: 0,
+            right: 0,
+            left: 0,
+            child: Align(
+              alignment: Alignment.bottomRight,
+              child: ColoredBox(
+                color: Colors.white70,
+                child: Text(
+                  '© OpenStreetMap contributors · OpenMapTiles',
+                  style: TextStyle(fontSize: 10, color: Colors.black),
+                  textAlign: TextAlign.right,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -208,7 +392,7 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
         IconButton(
           onPressed: _selectMap,
           icon: const Icon(Icons.folder_open),
-          tooltip: 'Select raster MBTiles',
+          tooltip: 'Select MBTiles',
         ),
       ],
     ),
@@ -218,7 +402,7 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
           const Padding(
             padding: EdgeInsets.all(8),
             child: Text(
-              'Select a raster MBTiles file. A free Natural Earth sample is available at github.com/klokantech/vector-tiles-sample/releases.',
+              'Select raster, Shortbread or OpenMapTiles vector MBTiles. Free Shortbread extracts are available at extract.bbbike.org.',
             ),
           ),
         Expanded(

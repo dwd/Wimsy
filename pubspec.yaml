@@ -53,7 +53,7 @@ dependencies:
   flutter_foreground_task: ^11.0.3
   connectivity_plus: ^7.3.2
   file_picker: ^13.3.2
-  flutter_map: '>=8.1.1 <8.2.0'
+  flutter_map: ^8.2.0
   flutter_map_mbtiles: ^1.1.0
   latlong2: ^0.9.1
   image_picker: ^1.2.4
@@ -119,6 +119,8 @@ dependencies:
   material_ui: ^1.11.1
   cupertino_ui: ^1.1.7
   geolocator: ^13.0.4
+  flutter_map_vector_tiles: ^2.12.0
+  flutter_map_vector_tiles_mbtiles: ^1.0.0
 
 dev_dependencies:
   sentry_dart_plugin: ^3.4.0
@@ -135,6 +137,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  sqlite3: ^3.9.2
 
 dependency_overrides:
   flutter_rust_bridge: 2.11.1
