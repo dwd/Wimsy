@@ -13,6 +13,7 @@ bool mergeMamIdsIntoExisting(
   String? messageId,
   String? mamId,
   String? stanzaId,
+  String source = MessageSource.live,
 }) {
   const mergeWindow = Duration(minutes: 2);
   for (var i = 0; i < list.length; i++) {
@@ -28,6 +29,11 @@ bool mergeMamIdsIntoExisting(
           (oobDescription != null && oobDescription.isNotEmpty)
           ? oobDescription
           : existing.oobDescription;
+      final nextSource =
+          source == MessageSource.carbon ||
+              existing.source != MessageSource.carbon
+          ? source
+          : existing.source;
       list[i] = existing.copyWith(
         mamId: (mamId != null && mamId.isNotEmpty) ? mamId : existing.mamId,
         stanzaId: (stanzaId != null && stanzaId.isNotEmpty)
@@ -35,6 +41,8 @@ bool mergeMamIdsIntoExisting(
             : existing.stanzaId,
         oobDescription: nextOobDescription,
         rawXml: nextRawXml,
+        source: nextSource,
+        acked: existing.acked || (outgoing && source == MessageSource.carbon),
         // Finding an outgoing message in MAM proves that the server received
         // it, even when no separate delivery receipt survived.
         receiptReceived: existing.receiptReceived || outgoing,
@@ -56,6 +64,11 @@ bool mergeMamIdsIntoExisting(
         (existing.stanzaId ?? '').isNotEmpty) {
       continue;
     }
+    final nextSource =
+        source == MessageSource.carbon ||
+            existing.source != MessageSource.carbon
+        ? source
+        : existing.source;
     list[i] = existing.copyWith(
       messageId:
           (existing.messageId ?? '').isEmpty &&
@@ -68,6 +81,8 @@ bool mergeMamIdsIntoExisting(
           ? stanzaId
           : existing.stanzaId,
       receiptReceived: existing.receiptReceived || outgoing,
+      source: nextSource,
+      acked: existing.acked || (outgoing && source == MessageSource.carbon),
     );
     return true;
   }

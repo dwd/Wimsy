@@ -22,6 +22,7 @@ class Message {
   String? _mamResultId;
   bool? _isDelayed;
   bool? _isForwarded;
+  bool _isCarbon = false;
   MessageStanzaType? _type;
   // The actual `<message/>` element this [Message] represents - either
   // [messageStanza] itself (for a plain, unwrapped stanza), or the inner
@@ -44,7 +45,8 @@ class Message {
       String? mamResultId,
       MessageStanzaType? type,
       ChatState? chatState,
-      XmppElement? innerMessageElement}) {
+      XmppElement? innerMessageElement,
+      bool isCarbon = false}) {
     _stanzaId = stanzaId;
     _threadId = threadId;
     _isForwarded = isForwarded;
@@ -55,6 +57,7 @@ class Message {
     _type = type;
     _chatState = chatState;
     _innerMessageElement = innerMessageElement;
+    _isCarbon = isCarbon;
   }
 
   // The actual message stanza to serialize/persist: the inner forwarded
@@ -65,11 +68,14 @@ class Message {
   XmppElement get innerMessageStanza => _innerMessageElement ?? messageStanza;
 
   // Where this message came from: 'mam' when parsed out of a XEP-0313
-  // `<result/>` archive wrapper, 'live' otherwise (including XEP-0280
-  // carbons, which mirror a live send/receive on another resource rather
-  // than an archived one).
-  String get source =>
-      (_mamResultId != null && _mamResultId!.isNotEmpty) ? 'mam' : 'live';
+  // `<result/>` archive wrapper, 'carbon' when parsed from a XEP-0280
+  // Carbon, and 'live' otherwise.
+  String get source {
+    if (_mamResultId != null && _mamResultId!.isNotEmpty) {
+      return 'mam';
+    }
+    return _isCarbon ? 'carbon' : 'live';
+  }
 
   ChatState? get chatState => _chatState;
 
@@ -123,7 +129,8 @@ class Message {
               messageId: messageId,
               chatState: chatState,
               type: type,
-              innerMessageElement: message);
+              innerMessageElement: message,
+              isCarbon: true);
         }
       }
     } catch (e) {

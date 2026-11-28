@@ -2,11 +2,12 @@ import '../location/geoloc.dart';
 import '../xmpp/message_location.dart';
 
 // The origin of a [ChatMessage], used to distinguish messages replayed
-// from XEP-0313 Message Archive Management (MAM) from ones observed live
-// on the wire. Represented as a plain String (rather than a Dart enum) to
-// stay consistent with the rest of this class's simple-string-field style
-// and to keep storage/serialization trivial. Room for future sources such
-// as 'offline' or 'history' if/when those are distinguished.
+// from XEP-0313 Message Archive Management (MAM), mirrored via XEP-0280
+// Carbons, and ones observed live on the wire. Represented as a plain String
+// (rather than a Dart enum) to stay consistent with the rest of this class's
+// simple-string-field style and to keep storage/serialization trivial. Room
+// for future sources such as 'offline' or 'history' if/when those are
+// distinguished.
 class MessageSource {
   MessageSource._();
 
@@ -15,6 +16,9 @@ class MessageSource {
 
   // A message observed live (incoming or outgoing) on the current stream.
   static const String live = 'live';
+
+  // A message mirrored from another resource by XEP-0280 Carbons.
+  static const String carbon = 'carbon';
 }
 
 class ChatMessage {
@@ -90,9 +94,8 @@ class ChatMessage {
   final String? rawXml;
 
   /// The inline XEP-0080 location preserved in the message's original XML.
-  GeoLocation? get location => rawXml == null || retracted
-      ? null
-      : locationFromMessageXml(rawXml!);
+  GeoLocation? get location =>
+      rawXml == null || retracted ? null : locationFromMessageXml(rawXml!);
   final String? inviteRoomJid;
   final String? inviteReason;
   final String? invitePassword;
@@ -134,6 +137,8 @@ class ChatMessage {
   final String? callStatus;
   final DateTime? callStartedAt;
   final DateTime? callEndedAt;
+  // Whether an outgoing message has a server acknowledgement, either from
+  // QUIC/XEP-0198 or from an observed Carbon sent-copy.
   final bool acked;
   final bool receiptReceived;
   final bool displayed;
@@ -146,10 +151,9 @@ class ChatMessage {
   // Whether this exact device/session wrote the outgoing stanza itself (as
   // opposed to merely observing it, e.g. via a XEP-0280 carbon reflecting a
   // send performed by another of the user's resources). Only locally
-  // originated messages can ever gain a QUIC/XEP-0198 [acked] confirmation
-  // on this device, so only those are safe candidates for
-  // [UnackedMessageRecovery] resend-on-reconnect; a carbon-mirrored message
-  // can never become [acked] here and must never be resent by this device.
+  // originated messages can be candidates for [UnackedMessageRecovery]
+  // resend-on-reconnect; a Carbon acknowledgement must never make this
+  // device resend a message sent by another resource.
   final bool locallyOriginated;
   // XEP-0258: the display marking text of this message's security label,
   // and its suggested foreground/background colours, or null if the
@@ -197,8 +201,9 @@ class ChatMessage {
   // (both inbound and outbound) across restarts and history replays.
   final String? plaintext;
   // Where this message came from: [MessageSource.mam] when replayed from a
-  // MAM archive query, [MessageSource.live] when observed live. Defaults
-  // to [MessageSource.live], matching historical (pre-this-field) behaviour.
+  // MAM archive query, [MessageSource.carbon] when mirrored by Carbons, or
+  // [MessageSource.live] when observed live. Defaults to [MessageSource.live],
+  // matching historical (pre-this-field) behaviour.
   final String source;
 
   // Sentinel object used to distinguish "caller passed null explicitly" from
@@ -541,8 +546,8 @@ class ChatMessage {
     final hasRawXml = rawXml != null && rawXml.isNotEmpty;
     final hasInvite = inviteRoomJid != null && inviteRoomJid.isNotEmpty;
     final hasFileTransfer = fileTransferId != null && fileTransferId.isNotEmpty;
-    final hasWebxdc = isWebxdcWidget ||
-        (webxdcThreadId != null && webxdcThreadId.isNotEmpty);
+    final hasWebxdc =
+        isWebxdcWidget || (webxdcThreadId != null && webxdcThreadId.isNotEmpty);
     if (from.isEmpty ||
         to.isEmpty ||
         ts.isEmpty ||

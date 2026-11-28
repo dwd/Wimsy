@@ -405,6 +405,7 @@ void main() {
                 outgoing: false,
                 messageId: 'card-test-message',
                 rawXml: '<message id="card-test-message"/>',
+                source: 'carbon',
               ),
               senderName: 'Juliet',
               senderJid: 'juliet@example.com',
@@ -418,6 +419,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('<message id="card-test-message"/>'), findsOneWidget);
+      expect(find.text('Source: Carbon'), findsOneWidget);
       expect(find.text('Wherefore art thou, Romeo?'), findsNothing);
       expect(find.text('juliet@example.com'), findsNothing);
       expect(find.text('Added to contacts'), findsNothing);

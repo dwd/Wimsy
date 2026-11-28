@@ -39,6 +39,8 @@ void main() {
 
   ChatMessage buildMessage({
     required DateTime timestamp,
+    bool outgoing = false,
+    bool acked = false,
     bool edited = false,
     DateTime? editedAt,
     bool retracted = false,
@@ -49,7 +51,8 @@ void main() {
       to: 'romeo@example.com',
       body: 'Wherefore art thou, Romeo?',
       timestamp: timestamp,
-      outgoing: false,
+      outgoing: outgoing,
+      acked: acked,
       messageId: 'bubble-test-message',
       edited: edited,
       editedAt: editedAt,
@@ -58,44 +61,40 @@ void main() {
     );
   }
 
-  testWidgets(
-    'shows a low-contrast "[edited]" label in the footer, without a '
-    'timestamp when the edit happened within two minutes',
-    (WidgetTester tester) async {
-      final original = DateTime(2026, 1, 1, 12, 30);
-      await tester.pumpWidget(
-        buildBubble(
-          buildMessage(
-            timestamp: original,
-            edited: true,
-            editedAt: original.add(const Duration(seconds: 30)),
-          ),
+  testWidgets('shows a low-contrast "[edited]" label in the footer, without a '
+      'timestamp when the edit happened within two minutes', (
+    WidgetTester tester,
+  ) async {
+    final original = DateTime(2026, 1, 1, 12, 30);
+    await tester.pumpWidget(
+      buildBubble(
+        buildMessage(
+          timestamp: original,
+          edited: true,
+          editedAt: original.add(const Duration(seconds: 30)),
         ),
-      );
+      ),
+    );
 
-      expect(find.text('[edited]'), findsOneWidget);
-    },
-  );
+    expect(find.text('[edited]'), findsOneWidget);
+  });
 
-  testWidgets(
-    'appends the edit timestamp when the edit happened more than two '
-    'minutes after the original message',
-    (WidgetTester tester) async {
-      final original = DateTime(2026, 1, 1, 12, 30);
-      await tester.pumpWidget(
-        buildBubble(
-          buildMessage(
-            timestamp: original,
-            edited: true,
-            editedAt: original.add(const Duration(minutes: 5)),
-          ),
+  testWidgets('appends the edit timestamp when the edit happened more than two '
+      'minutes after the original message', (WidgetTester tester) async {
+    final original = DateTime(2026, 1, 1, 12, 30);
+    await tester.pumpWidget(
+      buildBubble(
+        buildMessage(
+          timestamp: original,
+          edited: true,
+          editedAt: original.add(const Duration(minutes: 5)),
         ),
-      );
+      ),
+    );
 
-      expect(find.text('[edited]'), findsNothing);
-      expect(find.textContaining('[edited] '), findsOneWidget);
-    },
-  );
+    expect(find.text('[edited]'), findsNothing);
+    expect(find.textContaining('[edited] '), findsOneWidget);
+  });
 
   testWidgets(
     'shows a "[retracted]" label in the footer rather than a chip next '
@@ -125,5 +124,22 @@ void main() {
 
     expect(find.textContaining('[edited]'), findsNothing);
     expect(find.textContaining('[retracted]'), findsNothing);
+  });
+
+  testWidgets('an acknowledged outgoing message shows one tick', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      buildBubble(
+        buildMessage(
+          timestamp: DateTime(2026, 1, 1, 12, 30),
+          outgoing: true,
+          acked: true,
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.done), findsOneWidget);
+    expect(find.byIcon(Icons.done_all), findsNothing);
   });
 }

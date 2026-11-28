@@ -71,12 +71,45 @@ void main() {
       expect(message.to?.userAtDomain, 'juliet@example.com');
       expect(message.text, 'O Romeo, Romeo!');
       expect(message.time, DateTime.parse('2024-05-06T07:08:09Z'));
-      // Carbons mirror a live send/receive on another resource - they are
-      // not an archived MAM result, so the source stays 'live'.
-      expect(message.source, 'live');
+      expect(message.source, 'carbon');
       final innerXml = message.innerMessageStanza.buildXmlString();
       expect(innerXml, isNot(contains('<sent')));
       expect(innerXml, isNot(contains('<forwarded')));
+    });
+
+    test('Received Carbon forwarded message has Carbon source', () {
+      final stanza = MessageStanza('root', MessageStanzaType.CHAT);
+      final received = XmppElement()..name = 'received';
+      final forwarded = XmppElement()..name = 'forwarded';
+      forwarded.addChild(_forwardedMessage(
+        from: 'juliet@example.com',
+        to: 'romeo@example.com',
+        messageId: 'msg-100',
+        stanzaId: 'stanza-100',
+        body: 'A received Carbon',
+      ));
+      received.addChild(forwarded);
+      stanza.addChild(received);
+
+      final message = Message.fromStanza(stanza);
+
+      expect(message.source, 'carbon');
+      expect(message.text, 'A received Carbon');
+    });
+
+    test('Non-Carbon receipt named received remains a live message', () {
+      final stanza = MessageStanza('root', MessageStanzaType.CHAT)
+        ..body = 'A regular message';
+      final received = XmppElement()
+        ..name = 'received'
+        ..addAttribute(XmppAttribute('xmlns', 'urn:xmpp:receipts'))
+        ..addAttribute(XmppAttribute('id', 'msg-101'));
+      stanza.addChild(received);
+
+      final message = Message.fromStanza(stanza);
+
+      expect(message.text, 'A regular message');
+      expect(message.source, 'live');
     });
 
     test('Regular message parsing keeps body and jid', () {

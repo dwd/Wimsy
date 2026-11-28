@@ -206,7 +206,9 @@ class XmppService extends ChangeNotifier {
     final allowed = groups.toSet();
     if (allowed.isEmpty || allowed.any((group) => group.trim().isEmpty)) {
       throw ArgumentError.value(
-        groups, 'groups', 'Must contain non-empty group names',
+        groups,
+        'groups',
+        'Must contain non-empty group names',
       );
     }
     final session = _locationSession;
@@ -238,11 +240,16 @@ class XmppService extends ChangeNotifier {
         if (from != null && from.fullJid != self) return null;
         return response;
       }
+
       return LocationPep(
-        selfBareJid: self, sendIq: send,
+        selfBareJid: self,
+        sendIq: send,
       ).publish(location, groups: allowed);
     });
-    _locationOperations = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _locationOperations = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
     return result;
   }
 
@@ -260,7 +267,8 @@ class XmppService extends ChangeNotifier {
     try {
       connection.writeStanza(iq);
       return await response.future.timeout(
-        const Duration(seconds: 10), onTimeout: () => null,
+        const Duration(seconds: 10),
+        onTimeout: () => null,
       );
     } finally {
       await subscription.cancel();
@@ -268,7 +276,8 @@ class XmppService extends ChangeNotifier {
   }
 
   void _handleLocationStanza(AbstractStanza stanza) {
-    if (stanza is! MessageStanza || stanza.type == MessageStanzaType.GROUPCHAT) return;
+    if (stanza is! MessageStanza || stanza.type == MessageStanzaType.GROUPCHAT)
+      return;
     var changed = false;
     for (final event in parseLocationXmppEvents(stanza)) {
       if (_locationTracker.apply(event)) changed = true;
@@ -281,7 +290,10 @@ class XmppService extends ChangeNotifier {
       _handleLocationStanza(stanza);
 
   @visibleForTesting
-  void setLocationTransportForTesting(String selfBareJid, LocationPepSendIq sendIq) {
+  void setLocationTransportForTesting(
+    String selfBareJid,
+    LocationPepSendIq sendIq,
+  ) {
     _currentUserBareJid = selfBareJid;
     _status = XmppStatus.connected;
     _locationSendIqForTesting = sendIq;
@@ -3169,7 +3181,10 @@ class XmppService extends ChangeNotifier {
   // XEP-0424: sends an outgoing retraction for our own message [retractId]
   // (its origin-id/messageId) in room [roomJid], then immediately applies
   // it locally, mirroring [retractMessage].
-  void retractRoomMessage({required String roomJid, required String retractId}) {
+  void retractRoomMessage({
+    required String roomJid,
+    required String retractId,
+  }) {
     final connection = _connection;
     if (connection == null) {
       _setError('Not connected.');
@@ -5239,18 +5254,19 @@ class XmppService extends ChangeNotifier {
       _storeRemoteCallContents(event.sid, [content!]);
       final pc = _callPeerConnections[event.sid];
       if (pc != null) {
-        final remoteDescriptions = _callRemoteDescriptionsBySid[event.sid] ?? {};
+        final remoteDescriptions =
+            _callRemoteDescriptionsBySid[event.sid] ?? {};
         final remoteTransports = _callRemoteTransportsBySid[event.sid] ?? {};
         final answerSdp = buildMinimalSdpFromJingleContents(
           contents: _buildCallContents(remoteDescriptions, remoteTransports),
           bundle: _callRemoteBundleBySid[event.sid] ?? false,
         );
         unawaited(
-          pc.setRemoteDescription(RTCSessionDescription(answerSdp, 'answer')).then((
-            _,
-          ) {
-            _markRemoteDescriptionSet(event.sid, pc);
-          }),
+          pc
+              .setRemoteDescription(RTCSessionDescription(answerSdp, 'answer'))
+              .then((_) {
+                _markRemoteDescriptionSet(event.sid, pc);
+              }),
         );
       }
       _promoteCallSessionToVideo(event.sid);
@@ -6142,8 +6158,7 @@ class XmppService extends ChangeNotifier {
       final remote = remoteId == null ? null : candidateReports[remoteId];
       final usingRelay =
           (local != null && _statString(local, 'candidateType') == 'relay') ||
-          (remote != null &&
-              _statString(remote, 'candidateType') == 'relay');
+          (remote != null && _statString(remote, 'candidateType') == 'relay');
       buffer.writeln('pair id: ${selectedPairId ?? 'unknown'}');
       buffer.writeln(
         'local:  ${local == null ? 'unknown' : _describeIceCandidate(local)}',
@@ -6388,10 +6403,7 @@ class XmppService extends ChangeNotifier {
     required Map<String, Map<dynamic, dynamic>> candidatePairReports,
     required Map<String, Map<dynamic, dynamic>> candidateReports,
   }) {
-    final lastStates = _callCandidatePairStatesBySid.putIfAbsent(
-      sid,
-      () => {},
-    );
+    final lastStates = _callCandidatePairStatesBySid.putIfAbsent(sid, () => {});
     for (final entry in candidatePairReports.entries) {
       final pairId = entry.key;
       final values = entry.value;
@@ -6404,7 +6416,9 @@ class XmppService extends ChangeNotifier {
       final remoteId = _statString(values, 'remoteCandidateId');
       final local = localId == null ? null : candidateReports[localId];
       final remote = remoteId == null ? null : candidateReports[remoteId];
-      final localDesc = local == null ? 'unknown' : _describeIceCandidate(local);
+      final localDesc = local == null
+          ? 'unknown'
+          : _describeIceCandidate(local);
       final remoteDesc = remote == null
           ? 'unknown'
           : _describeIceCandidate(remote);
@@ -7361,6 +7375,7 @@ class XmppService extends ChangeNotifier {
           defaultKind: kind,
         );
       }
+
       // Docker/libvirt bridge addresses are plausible but usually a poor
       // choice of candidate for a call between two other hosts. Rather
       // than dropping them outright (some real networks legitimately use
@@ -7877,19 +7892,21 @@ class XmppService extends ChangeNotifier {
     required String body,
     required bool outgoing,
     required DateTime timestamp,
+    String rawXml = '',
     String? messageId,
     String? mamId,
     String? stanzaId,
     String? encryptionProtocol,
     String? encryptionError,
     String? plaintext,
+    String source = MessageSource.live,
   }) {
     _addMessage(
       bareJid: bareJid,
       from: from,
       to: to,
       body: body,
-      rawXml: '',
+      rawXml: rawXml,
       outgoing: outgoing,
       timestamp: timestamp,
       messageId: messageId,
@@ -7898,6 +7915,7 @@ class XmppService extends ChangeNotifier {
       encryptionProtocol: encryptionProtocol,
       encryptionError: encryptionError,
       plaintext: plaintext,
+      source: source,
     );
   }
 
@@ -9562,7 +9580,9 @@ class XmppService extends ChangeNotifier {
     final iqStanza = IqStanza(id, IqStanzaType.SET);
     iqStanza.toJid = Jid.fromFullJid(normalized);
     final moderate = XmppElement()..name = 'moderate';
-    moderate.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:message-moderate:0'));
+    moderate.addAttribute(
+      XmppAttribute('xmlns', 'urn:xmpp:message-moderate:0'),
+    );
     moderate.addAttribute(XmppAttribute('id', stanzaId));
     final retract = XmppElement()..name = 'retract';
     retract.addAttribute(XmppAttribute('xmlns', _retractNamespace));
@@ -10201,7 +10221,9 @@ class XmppService extends ChangeNotifier {
   /// Sets the global default encryption policy, persisting it and syncing
   /// it to other devices via a private PEP node. See
   /// `lib/encryption/encryption_manager.dart`.
-  Future<void> setEncryptionDefaultPolicy(EncryptionDefaultPolicy policy) async {
+  Future<void> setEncryptionDefaultPolicy(
+    EncryptionDefaultPolicy policy,
+  ) async {
     final manager = _encryptionManager;
     if (manager == null) {
       return;
@@ -10334,11 +10356,7 @@ class XmppService extends ChangeNotifier {
     if (manager == null) {
       return;
     }
-    await manager.setLegacyOmemoDeviceTrust(
-      _bareJid(bareJid),
-      deviceId,
-      state,
-    );
+    await manager.setLegacyOmemoDeviceTrust(_bareJid(bareJid), deviceId, state);
     notifyListeners();
   }
 
@@ -11005,7 +11023,8 @@ class XmppService extends ChangeNotifier {
     }
     // R1.3: the pending marker may reference either the message's
     // <stanza-id> or its MAM archive id — see `_applyDisplayedStateForChat`.
-    final hasStanzaMatch = stanzaId != null && stanzaId.isNotEmpty && pending == stanzaId;
+    final hasStanzaMatch =
+        stanzaId != null && stanzaId.isNotEmpty && pending == stanzaId;
     final hasMamMatch = mamId != null && mamId.isNotEmpty && pending == mamId;
     if (!hasStanzaMatch && !hasMamMatch) {
       return;
@@ -11647,7 +11666,8 @@ class XmppService extends ChangeNotifier {
         }
         if (body.trim().isEmpty &&
             (oobUrl == null || oobUrl.isEmpty) &&
-            _messageStanzaParser.extractLocation(message.messageStanza) == null &&
+            _messageStanzaParser.extractLocation(message.messageStanza) ==
+                null &&
             invite == null) {
           continue;
         }
@@ -12051,8 +12071,8 @@ class XmppService extends ChangeNotifier {
         final nextBody = (nextPlaintext != null && nextPlaintext.isNotEmpty)
             ? nextPlaintext
             : (isFailedRedecryptOfDecryptedMessage
-                ? existing.body
-                : (body.isNotEmpty ? body : existing.body));
+                  ? existing.body
+                  : (body.isNotEmpty ? body : existing.body));
         final nextEncryptionProtocol = isFailedRedecryptOfDecryptedMessage
             ? existing.encryptionProtocol
             : (encryptionProtocol != null && encryptionProtocol.isNotEmpty)
@@ -12138,6 +12158,13 @@ class XmppService extends ChangeNotifier {
         // to false by a later merge.
         final nextLocallyOriginated =
             locallyOriginated || existing.locallyOriginated;
+        final nextSource =
+            source == MessageSource.carbon ||
+                existing.source != MessageSource.carbon
+            ? source
+            : existing.source;
+        final nextAcked =
+            existing.acked || (outgoing && source == MessageSource.carbon);
         if (nextBody != existing.body ||
             nextEncryptionProtocol != existing.encryptionProtocol ||
             nextEncryptionError != existing.encryptionError ||
@@ -12162,7 +12189,9 @@ class XmppService extends ChangeNotifier {
             nextWebxdcSummary != existing.webxdcSummary ||
             nextWebxdcJsonPayload != existing.webxdcJsonPayload ||
             nextLocallyOriginated != existing.locallyOriginated ||
-            nextPlaintext != existing.plaintext) {
+            nextPlaintext != existing.plaintext ||
+            nextSource != existing.source ||
+            nextAcked != existing.acked) {
           list[existingIndex] = existing.copyWith(
             body: nextBody,
             plaintext: nextPlaintext,
@@ -12189,7 +12218,8 @@ class XmppService extends ChangeNotifier {
             webxdcSummary: nextWebxdcSummary,
             webxdcJsonPayload: nextWebxdcJsonPayload,
             locallyOriginated: nextLocallyOriginated,
-            source: source,
+            acked: nextAcked,
+            source: nextSource,
           );
           notifyListeners();
           _messagePersistor?.call(normalized, List.unmodifiable(list));
@@ -12240,6 +12270,7 @@ class XmppService extends ChangeNotifier {
         messageId: messageId,
         mamId: mamId,
         stanzaId: stanzaId,
+        source: source,
       );
       if (merged) {
         debugPrint(
@@ -12266,6 +12297,7 @@ class XmppService extends ChangeNotifier {
           to: to,
           body: (plaintext != null && plaintext.isNotEmpty) ? plaintext : body,
           outgoing: outgoing,
+          acked: outgoing && source == MessageSource.carbon,
           // An outgoing message returned by MAM reached the server.
           receiptReceived: outgoing,
           timestamp: timestamp,
@@ -12308,6 +12340,7 @@ class XmppService extends ChangeNotifier {
       to: to,
       body: (plaintext != null && plaintext.isNotEmpty) ? plaintext : body,
       outgoing: outgoing,
+      acked: outgoing && source == MessageSource.carbon,
       // An outgoing message returned by MAM reached the server.
       receiptReceived: outgoing && mamId != null && mamId.isNotEmpty,
       timestamp: timestamp,
@@ -13174,9 +13207,9 @@ class XmppService extends ChangeNotifier {
     if (connection == null) {
       return false;
     }
-    return connection
-        .getSupportedFeatures()
-        .any((feature) => feature.xmppVar == pubsubConfigNodeMaxFeature);
+    return connection.getSupportedFeatures().any(
+      (feature) => feature.xmppVar == pubsubConfigNodeMaxFeature,
+    );
   }
 
   /// Generic helper that publishes to a private PEP node and automatically
@@ -14315,15 +14348,17 @@ class XmppService extends ChangeNotifier {
     // catch-up request is anchored to what we knew before joining (see
     // joinRoom). Any overlap with live messages seen since is resolved by
     // the normal de-dupe logic. The snapshot is consumed once here.
-    final joinCursor =
-        (isRoom && !continuation) ? _roomJoinMamCursor.remove(normalized) : null;
+    final joinCursor = (isRoom && !continuation)
+        ? _roomJoinMamCursor.remove(normalized)
+        : null;
     // Prefer the persisted per-scope cursor (see _bumpScopeLastMamId) so a
     // disconnect or crash mid-catch-up resumes from exactly where it left
     // off, falling back to the value derived from the message cache when
     // no persisted cursor is recorded yet (e.g. before this feature
     // existed, or scopes never previously confirmed via MAM).
-    final derived =
-        isRoom ? _latestRoomMamIdFor(normalized) : latestMamIdFor(normalized);
+    final derived = isRoom
+        ? _latestRoomMamIdFor(normalized)
+        : latestMamIdFor(normalized);
     final latest = joinCursor ?? _scopeLastMamId[scopeKey] ?? derived;
     final requestedLatest = _mamCoordinator.requestCatchUpStep(
       bareJid: normalized,

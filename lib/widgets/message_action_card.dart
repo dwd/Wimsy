@@ -361,18 +361,22 @@ class _MessageActionCardState extends State<MessageActionCard> {
   /// horizontally so long/deeply-nested stanzas still fit within the card.
   Widget _buildXmlView(ThemeData theme) {
     final rawXml = widget.message.rawXml?.trim();
+    final source = widget.message.source;
+    final sourceLabel = switch (source) {
+      MessageSource.mam => 'MAM',
+      MessageSource.carbon => 'Carbon',
+      _ => 'Live',
+    };
+    final sourceIcon = switch (source) {
+      MessageSource.mam => Icons.history,
+      MessageSource.carbon => Icons.sync,
+      _ => Icons.bolt,
+    };
     final sourceChip = Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Chip(
-        avatar: Icon(
-          widget.message.source == MessageSource.mam
-              ? Icons.history
-              : Icons.bolt,
-          size: 16,
-        ),
-        label: Text(
-          'Source: ${widget.message.source == MessageSource.mam ? 'MAM' : 'Live'}',
-        ),
+        avatar: Icon(sourceIcon, size: 16),
+        label: Text('Source: $sourceLabel'),
       ),
     );
     if (rawXml == null || rawXml.isEmpty) {
