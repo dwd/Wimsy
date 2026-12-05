@@ -611,7 +611,7 @@ class MessageBubble extends StatelessWidget {
     TextStyle? linkStyle,
   ) {
     final regex = RegExp(
-      r'((https?:\/\/)|(www\.))[^\s<]+',
+      r'((https?:\/\/)|(www\.)|(geo:))[^\s<]+',
       caseSensitive: false,
     );
     final matches = regex.allMatches(input).toList();
@@ -657,7 +657,9 @@ class MessageBubble extends StatelessWidget {
   String _normalizeUrl(String raw) {
     final stripped = _stripTrailingPunctuation(raw);
     final lower = stripped.toLowerCase();
-    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    if (lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('geo:')) {
       return stripped;
     }
     return 'https://$stripped';
