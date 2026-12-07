@@ -9447,7 +9447,7 @@ class _SingleBandwidthGraph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = formatByteRate(average ?? 0);
+    final text = formatBitRate(average ?? 0);
     final theme = Theme.of(context);
     return Tooltip(
       message:

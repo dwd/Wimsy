@@ -42,4 +42,25 @@ void main() {
       expect(formatPacketLossPercentage(0), '0');
     });
   });
+
+  group('formatBitRate', () {
+    test('converts a bytes/sec sample into bits per second', () {
+      expect(formatBitRate(0), '0 bps');
+      expect(formatBitRate(10), '80 bps');
+    });
+
+    test('scales up to Kbps for larger byte rates', () {
+      expect(formatBitRate(125), '1.0 Kbps');
+      expect(formatBitRate(1000), '8.0 Kbps');
+    });
+
+    test('scales up to Mbps for larger byte rates', () {
+      expect(formatBitRate(125000), '1.0 Mbps');
+      expect(formatBitRate(1250000), '10 Mbps');
+    });
+
+    test('scales up to Gbps for very large byte rates', () {
+      expect(formatBitRate(125000000), '1.0 Gbps');
+    });
+  });
 }

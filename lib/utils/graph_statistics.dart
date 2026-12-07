@@ -44,6 +44,26 @@ String formatByteRate(double bytesPerSecond) {
   return '$formatted ${units[unitIndex]}';
 }
 
+/// Formats a byte rate (bytes/sec) as a short human-readable bit rate
+/// string, e.g. `4 Kbps`, `12.3 Mbps`, `1.4 Gbps`.
+///
+/// Bandwidth is conventionally expressed in bits per second (the convention
+/// used by ISPs, routers, and most networking tools), while the underlying
+/// samples are measured in bytes/sec, so this converts before formatting.
+String formatBitRate(double bytesPerSecond) {
+  const units = ['bps', 'Kbps', 'Mbps', 'Gbps'];
+  var value = bytesPerSecond * 8;
+  var unitIndex = 0;
+  while (value >= 1000 && unitIndex < units.length - 1) {
+    value /= 1000;
+    unitIndex++;
+  }
+  final formatted = unitIndex == 0
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(value < 10 ? 1 : 0);
+  return '$formatted ${units[unitIndex]}';
+}
+
 /// Returns outbound packet loss as a percentage for matching sample windows.
 double? packetLossPercentage(
   Iterable<int> lostPacketSamples,
