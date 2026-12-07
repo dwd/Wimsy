@@ -529,6 +529,49 @@ void main() {
     expect(payload.cleanedBody, 'unrelated fallback text');
   });
 
+  test('extractReplyPayload reads the reply id from a carbon-forwarded '
+      'message', () {
+    // XEP-0280: the <reply/> element lives on the inner forwarded message,
+    // not the outer carbon envelope - the three "sources" (live, carbon,
+    // MAM) must all resolve the same reply target id.
+    final stanza = _chatStanza(
+      id: 'c1',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
+    final reply = XmppElement()..name = 'reply';
+    reply.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reply:0'));
+    reply.addAttribute(XmppAttribute('id', 'orig-carbon-1'));
+    reply.addAttribute(XmppAttribute('to', 'alice@example.com'));
+    stanza.addChild(_forwardedMessageContainer('sent', reply));
+
+    final payload = parser.extractReplyPayload(stanza, body: null);
+    expect(payload, isNotNull);
+    expect(payload!.replyToId, 'orig-carbon-1');
+    expect(payload.replyToJid, 'alice@example.com');
+  });
+
+  test('extractReplyPayload reads the reply id from a MAM-archived '
+      'message', () {
+    // XEP-0313: the <reply/> element lives on the inner forwarded message
+    // inside the <result/> wrapper, mirroring the carbon case above.
+    final stanza = _chatStanza(
+      id: 'm9',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
+    final reply = XmppElement()..name = 'reply';
+    reply.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reply:0'));
+    reply.addAttribute(XmppAttribute('id', 'orig-mam-1'));
+    reply.addAttribute(XmppAttribute('to', 'alice@example.com'));
+    stanza.addChild(_forwardedMessageContainer('result', reply));
+
+    final payload = parser.extractReplyPayload(stanza, body: null);
+    expect(payload, isNotNull);
+    expect(payload!.replyToId, 'orig-mam-1');
+    expect(payload.replyToJid, 'alice@example.com');
+  });
+
   test('extractThread reads the top-level thread id', () {
     final stanza = _chatStanza(
       id: 'wx1',

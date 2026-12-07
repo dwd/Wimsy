@@ -140,6 +140,125 @@ void main() {
     expect(received.replaceId, 'orig-1');
   });
 
+  test(
+    'MUC groupchat message exposes reply id and the room stanza-id for a '
+    'live message',
+    () async {
+      final account = XmppAccountSettings(
+        'test',
+        'user',
+        'example.com',
+        'pass',
+        5222,
+      );
+      final connection = TestConnection(account);
+      final muc = connection.getMucModule();
+
+      final message = MessageStanza('m2b', MessageStanzaType.GROUPCHAT);
+      message.fromJid = Jid.fromFullJid('room@conference.example/alice');
+      message.body = 'Replying to you';
+      final reply = XmppElement()..name = 'reply';
+      reply.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reply:0'));
+      reply.addAttribute(XmppAttribute('id', 'orig-live-1'));
+      reply.addAttribute(XmppAttribute('to', 'room@conference.example/bob'));
+      message.addChild(reply);
+      final stanzaId = XmppElement()..name = 'stanza-id';
+      stanzaId.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sid:0'));
+      stanzaId.addAttribute(XmppAttribute('id', 'room-stanza-id-1'));
+      stanzaId.addAttribute(
+        XmppAttribute('by', 'room@conference.example'),
+      );
+      message.addChild(stanzaId);
+
+      final completer = Completer<MucMessage>();
+      final sub = muc.roomMessageStream.listen((event) {
+        completer.complete(event);
+      });
+
+      connection.fireNewStanzaEvent(message);
+
+      final received =
+          await completer.future.timeout(const Duration(seconds: 1));
+      await sub.cancel();
+
+      expect(received.source, 'live');
+      expect(received.replyToId, 'orig-live-1');
+      expect(received.replyToJid, 'room@conference.example/bob');
+      // Live messages carry the room-applied XEP-0359 stanza-id directly on
+      // the stanza itself, per XEP-0461 - this is what a reply built from
+      // this message must reference.
+      expect(received.stanzaId, 'room-stanza-id-1');
+      expect(received.mamResultId, isNull);
+    },
+  );
+
+  test(
+    'MUC groupchat message exposes reply id for a MAM-replayed message and '
+    'falls back to the MAM result id when no stanza-id element is '
+    'forwarded',
+    () async {
+      final account = XmppAccountSettings(
+        'test',
+        'user',
+        'example.com',
+        'pass',
+        5222,
+      );
+      final connection = TestConnection(account);
+      final muc = connection.getMucModule();
+
+      final message = MessageStanza('m2c', MessageStanzaType.GROUPCHAT);
+      message.fromJid = Jid.fromFullJid('room@conference.example');
+      final result = XmppElement()..name = 'result';
+      result.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:mam:2'));
+      result.addAttribute(XmppAttribute('id', 'mam-archive-id-1'));
+      final forwarded = XmppElement()..name = 'forwarded';
+      final delay = XmppElement()..name = 'delay';
+      delay.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:delay'));
+      delay.addAttribute(XmppAttribute('stamp', '2024-01-02T03:04:05Z'));
+      forwarded.addChild(delay);
+      final inner = XmppElement()..name = 'message';
+      inner.addAttribute(
+        XmppAttribute('from', 'room@conference.example/alice'),
+      );
+      inner.addAttribute(XmppAttribute('type', 'groupchat'));
+      inner.addAttribute(XmppAttribute('id', 'orig-sender-id'));
+      inner.addChild(
+        XmppElement()
+          ..name = 'body'
+          ..textValue = 'Replying to you, from history',
+      );
+      final reply = XmppElement()..name = 'reply';
+      reply.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reply:0'));
+      reply.addAttribute(XmppAttribute('id', 'orig-mam-1'));
+      reply.addAttribute(XmppAttribute('to', 'room@conference.example/bob'));
+      inner.addChild(reply);
+      // Deliberately no <stanza-id/> child on the forwarded message - some
+      // servers omit it from MAM replays, relying on the enveloping MAM
+      // <result id="..."/> as the equivalent XEP-0359 archive id instead.
+      forwarded.addChild(inner);
+      result.addChild(forwarded);
+      message.addChild(result);
+
+      final completer = Completer<MucMessage>();
+      final sub = muc.roomMessageStream.listen((event) {
+        completer.complete(event);
+      });
+
+      connection.fireNewStanzaEvent(message);
+
+      final received =
+          await completer.future.timeout(const Duration(seconds: 1));
+      await sub.cancel();
+
+      expect(received.source, 'mam');
+      expect(received.replyToId, 'orig-mam-1');
+      expect(received.replyToJid, 'room@conference.example/bob');
+      expect(received.stanzaId, isNull);
+      expect(received.mamResultId, 'mam-archive-id-1');
+    },
+  );
+
   test('MUC groupchat message exposes retract id', () async {
     final account = XmppAccountSettings(
       'test',

@@ -116,6 +116,16 @@ class Message {
 
           var body = message.getChild('body')?.textValue;
           var messageId = message.getAttribute('id')?.value;
+          // XEP-0280 carbons wrap the same stanza the MUC/server would
+          // otherwise deliver live, so a XEP-0359 `<stanza-id>` stamped by
+          // the archiving entity can be present here too (e.g. a MUC
+          // reflection carbon-copied to another resource) - capture it the
+          // same way `_parseArchived` does, so callers relying on it for
+          // reference resolution (e.g. reply targets) see it regardless of
+          // which of the three sources (carbon/MAM/live) the message came
+          // from.
+          var stanzaId =
+              message.getChild('stanza-id')?.getAttribute('id')?.value;
           var type = (_parseType(message));
           var chatState = _parseState(message);
           var threadId = message.getChild('thread')?.textValue;
@@ -127,6 +137,7 @@ class Message {
               isForwarded: true,
               isDelayed: delayed,
               messageId: messageId,
+              stanzaId: stanzaId,
               chatState: chatState,
               type: type,
               innerMessageElement: message,

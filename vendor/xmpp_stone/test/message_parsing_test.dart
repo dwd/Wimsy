@@ -67,6 +67,10 @@ void main() {
       expect(message.isForwarded, isTrue);
       expect(message.isDelayed, isTrue);
       expect(message.messageId, 'msg-99');
+      // A carbon-copied reflection of a message can carry a XEP-0359
+      // stanza-id the same way an archived MAM result does - it must be
+      // captured too, not just the plain message id.
+      expect(message.stanzaId, 'stanza-99');
       expect(message.from?.userAtDomain, 'romeo@example.com');
       expect(message.to?.userAtDomain, 'juliet@example.com');
       expect(message.text, 'O Romeo, Romeo!');
@@ -95,6 +99,8 @@ void main() {
 
       expect(message.source, 'carbon');
       expect(message.text, 'A received Carbon');
+      expect(message.messageId, 'msg-100');
+      expect(message.stanzaId, 'stanza-100');
     });
 
     test('Non-Carbon receipt named received remains a live message', () {
