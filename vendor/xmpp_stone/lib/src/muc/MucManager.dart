@@ -47,11 +47,18 @@ class MucManager {
       StreamController.broadcast();
   final StreamController<MucJoinError> _joinErrorController =
       StreamController.broadcast();
+  final StreamController<MucArchiveCursor> _archiveCursorController =
+      StreamController.broadcast();
 
   Stream<MucMessage> get roomMessageStream => _messageController.stream;
   Stream<MucPresenceUpdate> get roomPresenceStream =>
       _presenceController.stream;
   Stream<MucSubjectUpdate> get roomSubjectStream => _subjectController.stream;
+  /// Emits for MAM-archived groupchat stanzas with no displayable content
+  /// (e.g. marker-only entries) so callers can still advance backward-paging
+  /// cursors past their archive id. See [MucArchiveCursor].
+  Stream<MucArchiveCursor> get roomArchiveCursorStream =>
+      _archiveCursorController.stream;
 
   /// Emits an event when the server rejects a room join with an error presence.
   Stream<MucJoinError> get roomJoinErrorStream => _joinErrorController.stream;
@@ -123,6 +130,10 @@ class MucManager {
     }
     if (parsed.subject != null) {
       _subjectController.add(parsed.subject!);
+      return;
+    }
+    if (parsed.archiveCursor != null) {
+      _archiveCursorController.add(parsed.archiveCursor!);
       return;
     }
     if (parsed.message != null) {
@@ -570,19 +581,34 @@ MucParsedGroupMessage? parseMucGroupMessage(MessageStanza stanza) {
       _extractModeration(forwardedMessage) ?? _extractModeration(stanza);
   final tombstone =
       _extractTombstone(forwardedMessage) ?? _extractTombstone(stanza);
+  final timestamp = _extractDelayedTimestamp(forwarded) ??
+      _extractDelayedTimestamp(forwardedMessage) ??
+      _extractDelayedTimestamp(stanza) ??
+      DateTime.now();
+  final mamResultId = result?.getAttribute('id')?.value;
   if (body.trim().isEmpty &&
       (oobUrl == null || oobUrl.isEmpty) &&
       reactionsInfo == null &&
       retractId == null &&
       moderation == null &&
       tombstone == null) {
+    // A MAM-archived stanza with no displayable content (e.g. a
+    // XEP-0333 `<displayed/>` marker only) still carries an archive id
+    // that backward-paging history fetches need to advance past -
+    // otherwise the same page gets re-requested forever. Live stanzas
+    // with no archive id and no content carry no useful information, so
+    // those are still dropped.
+    if (mamResultId != null && mamResultId.isNotEmpty) {
+      return MucParsedGroupMessage.archiveCursor(
+        MucArchiveCursor(
+          roomJid: roomJid,
+          mamId: mamResultId,
+          timestamp: timestamp,
+        ),
+      );
+    }
     return null;
   }
-  final timestamp = _extractDelayedTimestamp(forwarded) ??
-      _extractDelayedTimestamp(forwardedMessage) ??
-      _extractDelayedTimestamp(stanza) ??
-      DateTime.now();
-  final mamResultId = result?.getAttribute('id')?.value;
   final forwardedStanzaId = _extractStanzaId(forwardedMessage, roomJid);
   final directStanzaId = _extractStanzaId(stanza, roomJid);
   final messageIdAttr = _extractMessageIdAttr(forwardedMessage, stanza);
@@ -643,11 +669,38 @@ class _FallbackRange {
 }
 
 class MucParsedGroupMessage {
-  const MucParsedGroupMessage.message(this.message) : subject = null;
-  const MucParsedGroupMessage.subject(this.subject) : message = null;
+  const MucParsedGroupMessage.message(this.message)
+      : subject = null,
+        archiveCursor = null;
+  const MucParsedGroupMessage.subject(this.subject)
+      : message = null,
+        archiveCursor = null;
+  const MucParsedGroupMessage.archiveCursor(this.archiveCursor)
+      : message = null,
+        subject = null;
 
   final MucMessage? message;
   final MucSubjectUpdate? subject;
+  final MucArchiveCursor? archiveCursor;
+}
+
+/// Emitted for a MAM-archived groupchat stanza that carries no displayable
+/// content (e.g. a XEP-0333 `<displayed/>` marker-only archive entry).
+/// [parseMucGroupMessage] would otherwise drop such a stanza entirely,
+/// losing its archive id - which backward-paging history fetches rely on
+/// to know where the next, older page should start. Without this, a page
+/// consisting solely of marker-only entries would never advance the local
+/// cursor and the same page would be re-requested forever.
+class MucArchiveCursor {
+  MucArchiveCursor({
+    required this.roomJid,
+    required this.mamId,
+    required this.timestamp,
+  });
+
+  final String roomJid;
+  final String mamId;
+  final DateTime timestamp;
 }
 
 class MucMessage {

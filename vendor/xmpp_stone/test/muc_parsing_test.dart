@@ -140,6 +140,47 @@ void main() {
       expect(parsed.message!.body, 'legit');
     });
 
+    test(
+        'Marker-only MAM entry (no displayable content) yields an archive '
+        'cursor instead of being dropped', () {
+      // A XEP-0333 <displayed/> marker (or similar) archived via MAM has no
+      // body/oob/reactions/retract/moderation/tombstone, but still carries
+      // a real MAM archive id. Previously this caused parseMucGroupMessage
+      // to return null, silently losing that archive position; backward
+      // paging would then be unable to advance past it.
+      final stanza = _mamGroupchatStanza(
+        roomJid: 'room@example.com',
+        nick: 'tester',
+        body: '',
+        mamId: 'mam-marker-1',
+        stanzaId: 'stanza-marker-1',
+        stamp: '2024-08-09T10:11:12Z',
+      );
+
+      final parsed = parseMucGroupMessage(stanza);
+
+      expect(parsed, isNotNull);
+      expect(parsed!.message, isNull);
+      expect(parsed.subject, isNull);
+      expect(parsed.archiveCursor, isNotNull);
+      expect(parsed.archiveCursor!.roomJid, 'room@example.com');
+      expect(parsed.archiveCursor!.mamId, 'mam-marker-1');
+      expect(parsed.archiveCursor!.timestamp,
+          DateTime.parse('2024-08-09T10:11:12Z'));
+    });
+
+    test('Live (non-MAM) message with no displayable content is dropped', () {
+      // Without a MAM archive id there is no cursor benefit to preserving
+      // such a stanza, so it must still be dropped entirely as before.
+      final stanza = MessageStanza('root', MessageStanzaType.GROUPCHAT);
+      stanza.fromJid = Jid.fromFullJid('room@example.com/alice');
+      stanza.body = '';
+
+      final parsed = parseMucGroupMessage(stanza);
+
+      expect(parsed, isNull);
+    });
+
     test('Reaction-only message parses target and reactions', () {
       final stanza = MessageStanza('root', MessageStanzaType.GROUPCHAT);
       stanza.fromJid = Jid.fromFullJid('room@example.com/alice');

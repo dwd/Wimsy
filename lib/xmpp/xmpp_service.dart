@@ -376,6 +376,18 @@ class XmppService extends ChangeNotifier {
   final Map<String, List<ChatMessage>> _messages = {};
   final Map<String, List<ChatMessage>> _roomMessages = {};
 
+  // Backward-paging cursor tracking the oldest MAM archive id observed for
+  // a room, keyed by room bare JID, regardless of whether that archived
+  // stanza produced a visible ChatMessage. Some archived stanzas (e.g.
+  // XEP-0333 `<displayed/>` marker-only entries) carry no displayable
+  // content and therefore never end up in `_roomMessages` - without this,
+  // `_oldestRoomMamIdFor` could never see their id and `requestOlder` would
+  // keep re-fetching the exact same page forever (see
+  // `MucArchiveCursor`/`roomArchiveCursorStream`). Updated both from that
+  // stream and from every real message added via `_addRoomMessage`.
+  final Map<String, String> _oldestRoomMamIdCursor = {};
+  final Map<String, DateTime> _oldestRoomMamTimestamp = {};
+
   // XEP-0491: live hosted WebXDC sessions keyed by widget thread id.
   final Map<String, WebxdcSession> _webxdcSessions = {};
 
@@ -1331,11 +1343,51 @@ class XmppService extends ChangeNotifier {
   }
 
   String? _oldestRoomMamIdFor(String roomJid) {
-    final messages = _roomMessages[_bareJid(roomJid)];
-    if (messages == null || messages.isEmpty) {
-      return null;
+    final normalized = _bareJid(roomJid);
+    final messages = _roomMessages[normalized];
+    String? bestId;
+    DateTime? bestTimestamp;
+    if (messages != null && messages.isNotEmpty) {
+      for (final message in messages) {
+        final mamId = message.mamId;
+        if (mamId == null || mamId.isEmpty) {
+          continue;
+        }
+        if (bestTimestamp == null || message.timestamp.isBefore(bestTimestamp)) {
+          bestTimestamp = message.timestamp;
+          bestId = mamId;
+        }
+      }
     }
-    return oldestMamIdByTimestamp(messages);
+    // Also consider archive ids observed via `_bumpOldestRoomMamId` that
+    // never produced a visible ChatMessage (e.g. marker-only MAM entries;
+    // see `MucArchiveCursor`). Without this, a page consisting solely of
+    // such entries would never move the cursor and the same page would be
+    // re-requested forever.
+    final cursorId = _oldestRoomMamIdCursor[normalized];
+    final cursorTimestamp = _oldestRoomMamTimestamp[normalized];
+    if (cursorId != null &&
+        cursorTimestamp != null &&
+        (bestTimestamp == null || cursorTimestamp.isBefore(bestTimestamp))) {
+      bestId = cursorId;
+    }
+    return bestId;
+  }
+
+  /// Records that an archived MAM stanza with id [mamId] was observed for
+  /// [roomJid] at [timestamp], regardless of whether it produced a visible
+  /// ChatMessage. Used to advance the backward-paging cursor past
+  /// marker-only archive entries (see `_oldestRoomMamIdFor`).
+  void _bumpOldestRoomMamId(String roomJid, String? mamId, DateTime timestamp) {
+    if (mamId == null || mamId.isEmpty) {
+      return;
+    }
+    final normalized = _bareJid(roomJid);
+    final currentTimestamp = _oldestRoomMamTimestamp[normalized];
+    if (currentTimestamp == null || timestamp.isBefore(currentTimestamp)) {
+      _oldestRoomMamIdCursor[normalized] = mamId;
+      _oldestRoomMamTimestamp[normalized] = timestamp;
+    }
   }
 
   String? latestMamIdFor(String bareJid) {
@@ -2618,6 +2670,8 @@ class XmppService extends ChangeNotifier {
     _bookmarks.clear();
     _messages.clear();
     _roomMessages.clear();
+    _oldestRoomMamIdCursor.clear();
+    _oldestRoomMamTimestamp.clear();
     _seededMessageJids.clear();
     _seededRoomMessageJids.clear();
     _rooms.clear();
@@ -5010,6 +5064,11 @@ class XmppService extends ChangeNotifier {
     _roomSubscriptions['message'] = _mucManager!.roomMessageStream.listen(
       _handleRoomMessage,
     );
+    _roomSubscriptions['archiveCursor']?.cancel();
+    _roomSubscriptions['archiveCursor'] = _mucManager!.roomArchiveCursorStream
+        .listen((cursor) {
+      _bumpOldestRoomMamId(cursor.roomJid, cursor.mamId, cursor.timestamp);
+    });
     _roomSubscriptions['presence']?.cancel();
     _roomSubscriptions['presence'] = _mucManager!.roomPresenceStream.listen((
       presence,
@@ -13993,6 +14052,8 @@ class XmppService extends ChangeNotifier {
       _messages.clear();
       _seededMessageJids.clear();
       _roomMessages.clear();
+      _oldestRoomMamIdCursor.clear();
+      _oldestRoomMamTimestamp.clear();
       _seededRoomMessageJids.clear();
       _rosterVersion = null;
     }
