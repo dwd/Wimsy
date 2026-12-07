@@ -379,12 +379,41 @@ class _MessageActionCardState extends State<MessageActionCard> {
         label: Text('Source: $sourceLabel'),
       ),
     );
+    // XEP-0359 stanza-id, archived by the server (MUC service for rooms, or
+    // the user's own server for 1:1 chats). Shown as-is, separate from the
+    // "reference id" below, since it may differ from the stanza's own @id.
+    final stanzaId = widget.message.stanzaId;
+    // The id another message's XEP-0372/XEP-0461 reply would target to
+    // reference this one - see `_messageIds` in main.dart. For MUC rooms
+    // this is always the XEP-0359 stanza-id (stable across all occupants);
+    // for 1:1 chats it's the stanza's own @id attribute (messageId).
+    final referenceId = widget.isRoom ? stanzaId : widget.message.messageId;
+    final idChips = Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          if (stanzaId != null && stanzaId.isNotEmpty)
+            Chip(
+              avatar: const Icon(Icons.fingerprint, size: 16),
+              label: Text('stanza-id: $stanzaId'),
+            ),
+          if (referenceId != null && referenceId.isNotEmpty)
+            Chip(
+              avatar: const Icon(Icons.link, size: 16),
+              label: Text('Reference id: $referenceId'),
+            ),
+        ],
+      ),
+    );
     if (rawXml == null || rawXml.isEmpty) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           sourceChip,
+          idChips,
           Text(
             'No XML cached for this message.',
             style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
@@ -397,6 +426,7 @@ class _MessageActionCardState extends State<MessageActionCard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         sourceChip,
+        idChips,
         Expanded(
           child: Scrollbar(
             child: SingleChildScrollView(

@@ -434,6 +434,74 @@ void main() {
   );
 
   testWidgets(
+    'View XML shows the stanza-id and, for 1:1 chats, a reference id equal '
+    'to the stanza @id attribute (messageId)',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageActionCard(
+              message: ChatMessage(
+                from: 'juliet@example.com',
+                to: 'romeo@example.com',
+                body: 'Wherefore art thou, Romeo?',
+                timestamp: DateTime.utc(2026),
+                outgoing: false,
+                messageId: 'card-test-message',
+                stanzaId: 'archive-42',
+                rawXml: '<message id="card-test-message"/>',
+              ),
+              senderName: 'Juliet',
+              senderJid: 'juliet@example.com',
+              isRoom: false,
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('View XML'));
+      await tester.pump();
+
+      expect(find.text('stanza-id: archive-42'), findsOneWidget);
+      expect(find.text('Reference id: card-test-message'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'View XML uses the stanza-id as the reference id for MUC messages',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageActionCard(
+              message: ChatMessage(
+                from: 'room@conference.example.com/juliet',
+                to: 'romeo@example.com',
+                body: 'Wherefore art thou, Romeo?',
+                timestamp: DateTime.utc(2026),
+                outgoing: false,
+                messageId: 'client-generated-id',
+                stanzaId: 'archive-42',
+                rawXml: '<message id="client-generated-id"/>',
+              ),
+              senderName: 'Juliet',
+              senderJid: 'room@conference.example.com/juliet',
+              isRoom: true,
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('View XML'));
+      await tester.pump();
+
+      expect(find.text('stanza-id: archive-42'), findsOneWidget);
+      expect(find.text('Reference id: archive-42'), findsOneWidget);
+      expect(find.text('Reference id: client-generated-id'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'View XML pretty-prints nested stanzas and applies syntax highlighting',
     (WidgetTester tester) async {
       await tester.pumpWidget(
