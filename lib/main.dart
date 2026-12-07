@@ -34,6 +34,7 @@ import 'models/chat_message.dart';
 import 'widgets/message_bubble.dart';
 import 'models/contact_entry.dart';
 import 'models/muc_notify_settings.dart';
+import 'models/pending_room_invite.dart';
 import 'models/room_entry.dart';
 import 'models/room_occupant.dart';
 import 'notifications/notification_service.dart';
@@ -1301,6 +1302,49 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildPendingInviteCard(
+    XmppService service,
+    PendingRoomInvite invite,
+  ) {
+    final inviter = invite.inviterJid;
+    final reason = invite.reason;
+    return Card(
+      key: Key('pending-invite-${invite.roomJid}'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Invitation to ${invite.displayName}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            if (invite.displayName != invite.roomJid) Text(invite.roomJid),
+            if (inviter != null && inviter.isNotEmpty) Text('From $inviter'),
+            if (reason != null && reason.isNotEmpty) Text(reason),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  key: Key('pending-invite-reject-${invite.roomJid}'),
+                  onPressed: () => service.declineRoomInvite(invite.roomJid),
+                  child: const Text('Reject'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: Key('pending-invite-accept-${invite.roomJid}'),
+                  onPressed: () => service.acceptRoomInvite(invite.roomJid),
+                  child: const Text('Accept'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildRosterPane(
     BuildContext context,
     XmppService service, {
@@ -1309,6 +1353,7 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
   }) {
     final theme = Theme.of(context);
     final contacts = service.contacts;
+    final pendingInvites = service.pendingRoomInvites;
 
     return SafeArea(
       child: Padding(
@@ -1334,6 +1379,11 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 16),
             ],
+            for (final invite in pendingInvites)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _buildPendingInviteCard(service, invite),
+              ),
             Expanded(
               child: contacts.isEmpty
                   ? Center(
@@ -1934,12 +1984,18 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                         content: LocationMapPreview(
                           location: contactLocation,
                           locations: {
-                            for (final entry in service.currentLocations.entries)
+                            for (final entry
+                                in service.currentLocations.entries)
                               if (entry.value.location != null)
                                 entry.key: entry.value.location!,
                           },
                         ),
-                        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Close'),
+                          ),
+                        ],
                       ),
                     ),
                   ),

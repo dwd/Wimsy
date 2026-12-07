@@ -19,6 +19,7 @@ import '../models/chat_message.dart';
 import '../models/contact_entry.dart';
 import '../models/keepalive_tuning.dart';
 import '../models/muc_notify_settings.dart';
+import '../models/pending_room_invite.dart';
 import '../models/room_entry.dart';
 import '../models/room_occupant.dart';
 import '../bookmarks/bookmarks_manager.dart';
@@ -411,6 +412,7 @@ class XmppService extends ChangeNotifier {
   final Set<String> _seededRoomMessageJids = {};
   final List<ContactEntry> _contacts = [];
   final List<ContactEntry> _bookmarks = [];
+  final Map<String, PendingRoomInvite> _pendingRoomInvites = {};
   final Map<String, RoomEntry> _rooms = {};
   final Map<String, Set<String>> _roomOccupants = {};
   final Map<String, String> _roomOccupantRealJids = {};
@@ -745,6 +747,10 @@ class XmppService extends ChangeNotifier {
   XmppConnectionState? get lastConnectionState => _lastConnectionState;
 
   bool get hasConnectedSession => _hasConnectedSession;
+
+  /// Room invitations awaiting accept/decline. Never persisted.
+  List<PendingRoomInvite> get pendingRoomInvites =>
+      List.unmodifiable(_pendingRoomInvites.values);
 
   List<ContactEntry> get contacts {
     final combined = <ContactEntry>[..._bookmarks, ..._contacts];
@@ -3421,6 +3427,110 @@ class XmppService extends ChangeNotifier {
     }
     _blockedJids.remove(normalized);
     return _applyBlockList();
+  }
+
+  bool _isKnownRoom(String roomJid) {
+    return _bookmarks.any((entry) => entry.jid == roomJid) ||
+        (_rooms[roomJid]?.joined ?? false);
+  }
+
+  void _notePendingRoomInvite({
+    required String roomJid,
+    String? inviterJid,
+    String? reason,
+    String? password,
+    required bool mediated,
+  }) {
+    final normalized = _bareJid(roomJid);
+    if (normalized.isEmpty ||
+        _isKnownRoom(normalized) ||
+        _pendingRoomInvites.containsKey(normalized)) {
+      return;
+    }
+    _pendingRoomInvites[normalized] = PendingRoomInvite(
+      roomJid: normalized,
+      inviterJid: inviterJid,
+      reason: reason,
+      password: password,
+      mediated: mediated,
+    );
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void handleDirectInviteForTesting(String inviterJid, MucDirectInvite invite) {
+    _notePendingRoomInvite(
+      roomJid: invite.roomJid,
+      inviterJid: inviterJid,
+      reason: invite.reason,
+      password: invite.password,
+      mediated: false,
+    );
+  }
+
+  @visibleForTesting
+  void handleMediatedInviteForTesting(
+    MessageStanza stanza,
+    MucMediatedInvite invite,
+  ) {
+    _handleMediatedInvite(stanza, invite);
+  }
+
+  /// Accepts a pending invitation: bookmarks the room (XEP-0402), joins it
+  /// with the invite password if any, and drops the temporary entry.
+  Future<bool> acceptRoomInvite(String roomJid) async {
+    final normalized = _bareJid(roomJid);
+    final invite = _pendingRoomInvites[normalized];
+    if (invite == null) {
+      return false;
+    }
+    final bookmark = ContactEntry(
+      jid: normalized,
+      name: invite.roomName,
+      isBookmark: true,
+      bookmarkNick: _roomNickFor(normalized),
+      bookmarkPassword: invite.password,
+      bookmarkAutoJoin: true,
+    );
+    if (!await upsertBookmark(bookmark)) {
+      _setError('Failed to save bookmark.');
+      return false;
+    }
+    _pendingRoomInvites.remove(normalized);
+    joinRoom(normalized, password: invite.password);
+    notifyListeners();
+    return true;
+  }
+
+  /// Discards a pending invitation without bookmarking or joining. For
+  /// mediated invites a XEP-0045 decline is relayed back via the room.
+  void declineRoomInvite(String roomJid) {
+    final normalized = _bareJid(roomJid);
+    final invite = _pendingRoomInvites.remove(normalized);
+    if (invite == null) {
+      return;
+    }
+    final connection = _connection;
+    final inviter = invite.inviterJid;
+    if (invite.mediated &&
+        connection != null &&
+        inviter != null &&
+        inviter.isNotEmpty) {
+      final stanza = MessageStanza(
+        AbstractStanza.getRandomId(),
+        MessageStanzaType.NORMAL,
+      )..toJid = Jid.fromFullJid(normalized);
+      final mucUser = XmppElement()..name = 'x';
+      mucUser.addAttribute(
+        XmppAttribute('xmlns', 'http://jabber.org/protocol/muc#user'),
+      );
+      final decline = XmppElement()..name = 'decline';
+      decline.addAttribute(XmppAttribute('to', inviter));
+      mucUser.addChild(decline);
+      stanza.addChild(mucUser);
+      connection.writeStanza(stanza);
+    }
+    notifyListeners();
   }
 
   void joinRoom(String roomJid, {String? nick, String? password}) {
@@ -7988,6 +8098,13 @@ class XmppService extends ChangeNotifier {
     }
     final current = _currentUserBareJid ?? '';
     final rawXml = _serializeStanza(stanza);
+    _notePendingRoomInvite(
+      roomJid: invite.roomJid,
+      inviterJid: inviter,
+      reason: invite.reason,
+      password: invite.password,
+      mediated: true,
+    );
     _addMessage(
       bareJid: inviter,
       from: inviter,
@@ -11613,6 +11730,10 @@ class XmppService extends ChangeNotifier {
         final invite = parseMucDirectInvite(message.messageStanza);
         if (invite != null) {
           body = stripMucDirectInviteFallback(message.messageStanza, body);
+          if (from != (_currentUserBareJid ?? '') &&
+              message.source == MessageSource.live) {
+            handleDirectInviteForTesting(from, invite);
+          }
         }
         if (reaction != null) {
           final targetBare = _reactionChatTarget(from, to);
@@ -11752,6 +11873,9 @@ class XmppService extends ChangeNotifier {
         body = stripMucDirectInviteFallback(message.messageStanza, body);
       }
       final outgoing = from == (_currentUserBareJid ?? '');
+      if (invite != null && !outgoing && message.source == MessageSource.live) {
+        handleDirectInviteForTesting(from, invite);
+      }
       final targetBare = outgoing ? to : from;
       if (tombstone != null && targetBare.isNotEmpty) {
         final tombstoneMessageId = message.messageId;

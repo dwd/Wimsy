@@ -1,0 +1,77 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wimsy/models/contact_entry.dart';
+import 'package:wimsy/xmpp/muc_invite.dart';
+import 'package:wimsy/xmpp/xmpp_service.dart';
+import 'package:xmpp_stone/xmpp_stone.dart';
+
+void main() {
+  const room = 'room@conference.example.com';
+
+  test('direct invite creates a pending entry, not a bookmark', () {
+    final service = XmppService();
+    service.handleDirectInviteForTesting(
+      'alice@example.com',
+      MucDirectInvite(roomJid: room, reason: 'join us', password: 'pw'),
+    );
+
+    final invite = service.pendingRoomInvites.single;
+    expect(invite.roomJid, room);
+    expect(invite.inviterJid, 'alice@example.com');
+    expect(invite.reason, 'join us');
+    expect(invite.password, 'pw');
+    expect(service.contacts, isEmpty);
+  });
+
+  test('mediated invite creates a pending entry', () {
+    final service = XmppService();
+    final stanza = MessageStanza('id1', MessageStanzaType.NORMAL);
+    service.handleMediatedInviteForTesting(
+      stanza,
+      MucMediatedInvite(roomJid: room, inviterJid: 'bob@example.com'),
+    );
+
+    final invite = service.pendingRoomInvites.single;
+    expect(invite.mediated, isTrue);
+    expect(invite.inviterJid, 'bob@example.com');
+  });
+
+  test('duplicate invites and invites to bookmarked rooms are ignored', () {
+    final service = XmppService();
+    final invite = MucDirectInvite(roomJid: room);
+    service.handleDirectInviteForTesting('alice@example.com', invite);
+    service.handleDirectInviteForTesting('bob@example.com', invite);
+    expect(service.pendingRoomInvites, hasLength(1));
+
+    final bookmarked = XmppService()
+      ..seedBookmarks([ContactEntry(jid: room, isBookmark: true)]);
+    bookmarked.handleDirectInviteForTesting('alice@example.com', invite);
+    expect(bookmarked.pendingRoomInvites, isEmpty);
+  });
+
+  test('declining discards the entry without bookmarking', () {
+    final service = XmppService();
+    service.handleDirectInviteForTesting(
+      'alice@example.com',
+      MucDirectInvite(roomJid: room),
+    );
+
+    service.declineRoomInvite(room);
+
+    expect(service.pendingRoomInvites, isEmpty);
+    expect(service.contacts, isEmpty);
+  });
+
+  test(
+    'accept fails and keeps the invite when bookmarks are unavailable',
+    () async {
+      final service = XmppService();
+      service.handleDirectInviteForTesting(
+        'alice@example.com',
+        MucDirectInvite(roomJid: room),
+      );
+
+      expect(await service.acceptRoomInvite(room), isFalse);
+      expect(service.pendingRoomInvites, hasLength(1));
+    },
+  );
+}
