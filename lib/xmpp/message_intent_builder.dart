@@ -177,11 +177,10 @@ class AddMessageIntent extends MessageIntent {
   final String? securityLabelFgColor;
   final String? securityLabelBgColor;
   final bool securityLabelIsFallback;
-  // Where this message came from: [MessageSource.mam] for MAM-origin
-  // messages, [MessageSource.live] for ones observed live. This builder
-  // only ever produces live `AddMessageIntent`s (archived stanzas bail out
-  // above with an `UnhandledMessageIntent(reason: 'archived')`), so this
-  // always defaults to [MessageSource.live] here.
+  // Where this message came from: [MessageSource.carbon] when mirrored by
+  // a live XEP-0280 Carbon, [MessageSource.live] otherwise. This builder
+  // never produces [MessageSource.mam] (archived stanzas bail out above
+  // with an `UnhandledMessageIntent(reason: 'archived')`).
   final String source;
 }
 
@@ -269,7 +268,26 @@ class MessageIntentBuilder {
   isWebxdcWidgetOffer;
 
   List<MessageIntent> build(MessageStanza stanza) {
-    final fromBare = stanza.fromJid?.userAtDomain ?? '';
+    // XEP-0280: a live carbon-copied message arrives wrapped in an outer
+    // <message><sent|received><forwarded><message/></forwarded></sent|received></message>
+    // envelope whose own from/to/id/body describe the envelope itself -
+    // typically the current user's own bare/full JID on one or both sides -
+    // not the actual conversation. Using those envelope attributes here
+    // misidentifies every live carbon as a message from ourselves (dropped
+    // below as a self-message) and loses the real body/id, orphaning reply
+    // references. Resolve the effective from/to/body/id from the inner
+    // forwarded `<message/>` instead, when present. (A XEP-0313 MAM
+    // `<result/>` wrapper is unaffected, since that bails out via
+    // [isArchivedStanza] further down.)
+    final carbonMessage = _liveCarbonForwardedMessage(stanza);
+    final fromJid = carbonMessage != null
+        ? Jid.fromFullJid(carbonMessage.getAttribute('from')?.value ?? '')
+        : stanza.fromJid;
+    final toJid = carbonMessage != null
+        ? Jid.fromFullJid(carbonMessage.getAttribute('to')?.value ?? '')
+        : stanza.toJid;
+    final fromBare = fromJid?.userAtDomain ?? '';
+    final toBare = toJid?.userAtDomain ?? '';
     if (fromBare.isEmpty) {
       return const [UnhandledMessageIntent(reason: 'missing-from')];
     }
@@ -297,10 +315,7 @@ class MessageIntentBuilder {
     }
     final reaction = extractReactionUpdate(stanza);
     if (reaction != null) {
-      final targetBare = reactionChatTarget(
-        fromBare,
-        stanza.toJid?.userAtDomain ?? '',
-      );
+      final targetBare = reactionChatTarget(fromBare, toBare);
       if (targetBare.isEmpty) {
         return const [UnhandledMessageIntent(reason: 'reaction-target-empty')];
       }
@@ -312,12 +327,15 @@ class MessageIntentBuilder {
         ),
       ];
     }
+    final effectiveBody = carbonMessage != null
+        ? carbonMessage.getChild('body')?.textValue
+        : stanza.body;
     ReplyPayload? reply;
     final replyExtractor = extractReplyPayload;
     if (replyExtractor != null) {
-      reply = replyExtractor(stanza, body: stanza.body);
+      reply = replyExtractor(stanza, body: effectiveBody);
     }
-    final body = reply?.cleanedBody ?? stanza.body ?? '';
+    final body = reply?.cleanedBody ?? effectiveBody ?? '';
     final oobInfo = extractOobInfoFromStanza(stanza);
     final oobUrl = oobInfo?.url;
     final securityLabel = extractSecurityLabel?.call(stanza);
@@ -342,7 +360,9 @@ class MessageIntentBuilder {
         (oobUrl == null || oobUrl.isEmpty)) {
       return const [UnhandledMessageIntent(reason: 'empty-body')];
     }
-    final messageId = stanza.id;
+    final messageId = carbonMessage != null
+        ? carbonMessage.getAttribute('id')?.value
+        : stanza.id;
     if (messageId == null || messageId.isEmpty) {
       return const [UnhandledMessageIntent(reason: 'missing-message-id')];
     }
@@ -391,16 +411,19 @@ class MessageIntentBuilder {
         AddMessageIntent(
           bareJid: fromBare,
           from: fromBare,
-          to: stanza.toJid?.userAtDomain ?? '',
+          to: toBare,
           body: body,
           timestamp: now(),
           messageId: messageId,
-          rawXml: serializeStanza(stanza),
+          rawXml: serializeStanza(carbonMessage ?? stanza),
           oobUrl: oobUrl,
           oobDescription: oobInfo?.description,
           replyToId: reply?.replyToId,
           replyToJid: reply?.replyToJid,
           replyFallback: reply?.fallbackBody,
+          source: carbonMessage != null
+              ? MessageSource.carbon
+              : MessageSource.live,
           securityLabelText: securityLabel?.text,
           securityLabelFgColor: securityLabel?.fgColor,
           securityLabelBgColor: securityLabel?.bgColor,
@@ -413,6 +436,25 @@ class MessageIntentBuilder {
     }
     return intents;
   }
+}
+
+// XEP-0280: finds the inner forwarded `<message/>` of a live Carbon
+// envelope (`<sent/>`/`<received/>`), if [stanza] is one. Returns null for
+// a plain live stanza or a XEP-0313 MAM `<result/>` wrapper - the latter
+// never reaches here, since [MessageIntentBuilder.build] bails out on
+// [MessageIntentBuilder.isArchivedStanza] first.
+XmppElement? _liveCarbonForwardedMessage(MessageStanza stanza) {
+  for (final child in stanza.children) {
+    if (child.name != 'sent' && child.name != 'received') {
+      continue;
+    }
+    final forwarded = child.getChild('forwarded');
+    final message = forwarded?.getChild('message');
+    if (message != null) {
+      return message;
+    }
+  }
+  return null;
 }
 
 // XEP-0491: derives a simple display filename for a widget offer's `.xdc`

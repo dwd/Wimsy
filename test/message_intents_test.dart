@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xmpp_stone/xmpp_stone.dart';
+import 'package:wimsy/models/chat_message.dart';
 import 'package:wimsy/xmpp/message_intent_builder.dart';
 import 'package:wimsy/xmpp/message_stanza_parser.dart';
 import 'package:wimsy/xmpp/webxdc.dart';
@@ -19,6 +20,30 @@ MessageStanza _chatStanza({
     stanza.body = body;
   }
   return stanza;
+}
+
+// XEP-0280: wraps a plain `<message/>` as a live Carbon envelope -
+// <message from="selfBare" to="selfFull"><sent|received>
+// <forwarded><message .../></forwarded></sent|received></message> -
+// matching what a real server sends to every other resource of the
+// current user whenever one resource sends or receives a chat message.
+MessageStanza _carbonStanza({
+  required String direction,
+  required String envelopeFrom,
+  required String envelopeTo,
+  required MessageStanza inner,
+}) {
+  final envelope = MessageStanza(null, MessageStanzaType.CHAT);
+  envelope.fromJid = Jid.fromFullJid(envelopeFrom);
+  envelope.toJid = Jid.fromFullJid(envelopeTo);
+  final carbon = XmppElement()..name = direction;
+  carbon.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:carbons:2'));
+  final forwarded = XmppElement()..name = 'forwarded';
+  forwarded.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:forward:0'));
+  forwarded.addChild(inner);
+  carbon.addChild(forwarded);
+  envelope.addChild(carbon);
+  return envelope;
 }
 
 // Builds a MessageIntentBuilder using the real MessageStanzaParser for the
@@ -433,4 +458,104 @@ void main() {
     final intent = intents.first as UnhandledMessageIntent;
     expect(intent.reason, 'self-message');
   });
+
+  // ── XEP-0280: live Carbons ──────────────────────────────────────────────
+
+  test(
+    'buildMessageIntents resolves a live received-Carbon from the inner '
+    'forwarded message, not the outer envelope',
+    () {
+      final service = XmppService();
+      final inner = _chatStanza(
+        id: 'carbon-in-1',
+        from: 'alice@example.com/phone',
+        to: 'bob@example.com/desktop',
+        body: 'Hi Bob, from my other device!',
+      );
+      // The envelope is delivered by the server to our own other resource:
+      // from our own bare JID, to our own full JID - neither of which is
+      // the real sender/recipient of the conversation.
+      final stanza = _carbonStanza(
+        direction: 'received',
+        envelopeFrom: 'bob@example.com',
+        envelopeTo: 'bob@example.com/laptop',
+        inner: inner,
+      );
+
+      final intents = service.buildMessageIntentsForTesting(stanza);
+
+      expect(intents.length, 1);
+      expect(intents.first, isA<AddMessageIntent>());
+      final intent = intents.first as AddMessageIntent;
+      expect(intent.bareJid, 'alice@example.com');
+      expect(intent.from, 'alice@example.com');
+      expect(intent.to, 'bob@example.com');
+      expect(intent.body, 'Hi Bob, from my other device!');
+      expect(intent.messageId, 'carbon-in-1');
+      expect(intent.source, MessageSource.carbon);
+    },
+  );
+
+  test(
+    'buildMessageIntents resolves a live sent-Carbon from the inner '
+    'forwarded message',
+    () {
+      final service = XmppService();
+      final inner = _chatStanza(
+        id: 'carbon-out-1',
+        from: 'bob@example.com/laptop',
+        to: 'alice@example.com/phone',
+        body: 'Hi Alice, sent from my laptop!',
+      );
+      final stanza = _carbonStanza(
+        direction: 'sent',
+        envelopeFrom: 'bob@example.com',
+        envelopeTo: 'bob@example.com/desktop',
+        inner: inner,
+      );
+
+      final intents = service.buildMessageIntentsForTesting(stanza);
+
+      expect(intents.length, 1);
+      expect(intents.first, isA<AddMessageIntent>());
+      final intent = intents.first as AddMessageIntent;
+      expect(intent.bareJid, 'bob@example.com');
+      expect(intent.from, 'bob@example.com');
+      expect(intent.to, 'alice@example.com');
+      expect(intent.body, 'Hi Alice, sent from my laptop!');
+      expect(intent.messageId, 'carbon-out-1');
+      expect(intent.source, MessageSource.carbon);
+    },
+  );
+
+  test(
+    'buildMessageIntents preserves the reply target of a live Carbon',
+    () {
+      final service = XmppService();
+      final inner = _chatStanza(
+        id: 'carbon-reply-1',
+        from: 'alice@example.com/phone',
+        to: 'bob@example.com/desktop',
+        body: '> quote\n\nreplying from another device',
+      );
+      final reply = XmppElement()..name = 'reply';
+      reply.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reply:0'));
+      reply.addAttribute(XmppAttribute('id', 'orig-carbon-reply'));
+      reply.addAttribute(XmppAttribute('to', 'alice@example.com'));
+      inner.addChild(reply);
+      final stanza = _carbonStanza(
+        direction: 'received',
+        envelopeFrom: 'bob@example.com',
+        envelopeTo: 'bob@example.com/laptop',
+        inner: inner,
+      );
+
+      final intents = service.buildMessageIntentsForTesting(stanza);
+
+      expect(intents.length, 1);
+      final intent = intents.first as AddMessageIntent;
+      expect(intent.replyToId, 'orig-carbon-reply');
+      expect(intent.replyToJid, 'alice@example.com');
+    },
+  );
 }
