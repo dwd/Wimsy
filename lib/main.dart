@@ -2150,6 +2150,8 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                           final replyTarget = _resolveReplyTarget(
                             message: message,
                             messageById: messageById,
+                            allMessages: allMessages,
+                            isRoom: isBookmark,
                           );
                           final replySenderName = replyTarget == null
                               ? null
@@ -3323,12 +3325,33 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
   ChatMessage? _resolveReplyTarget({
     required ChatMessage message,
     required Map<String, ChatMessage> messageById,
+    List<ChatMessage>? allMessages,
+    bool isRoom = false,
   }) {
     final replyToId = message.replyToId;
     if (replyToId == null || replyToId.isEmpty) {
       return null;
     }
-    return messageById[replyToId];
+    final windowed = messageById[replyToId];
+    if (windowed != null) {
+      return windowed;
+    }
+    // The replied-to message may be older than the currently rendered
+    // "window" of messages (see `messageWindow`/`_growMessageWindow`) even
+    // though it was already fetched and cached (e.g. via a prior MAM
+    // catch-up) - `messageById` only covers the window, so fall back to a
+    // full scan of the chat's complete cached history. This mirrors what
+    // the user sees when manually scrolling up: the message is there, just
+    // outside the window used to build the fast lookup map.
+    if (allMessages == null) {
+      return null;
+    }
+    for (final candidate in allMessages) {
+      if (_messageIds(candidate, isRoom: isRoom).contains(replyToId)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   Future<void> _scrollToMessageById(String? activeChat, String targetId) async {
