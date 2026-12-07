@@ -3457,8 +3457,12 @@ class XmppService extends ChangeNotifier {
     notifyListeners();
   }
 
-  @visibleForTesting
-  void handleDirectInviteForTesting(String inviterJid, MucDirectInvite invite) {
+  // Handles an incoming XEP-0249 direct invite, whether observed live,
+  // replayed from a XEP-0313 MAM catch-up, or mirrored by a XEP-0280
+  // Carbon - none of those sources are filtered out, so an invite received
+  // while this device was offline is still surfaced once MAM catch-up
+  // replays it.
+  void _handleDirectInvite(String inviterJid, MucDirectInvite invite) {
     _notePendingRoomInvite(
       roomJid: invite.roomJid,
       inviterJid: inviterJid,
@@ -3466,6 +3470,11 @@ class XmppService extends ChangeNotifier {
       password: invite.password,
       mediated: false,
     );
+  }
+
+  @visibleForTesting
+  void handleDirectInviteForTesting(String inviterJid, MucDirectInvite invite) {
+    _handleDirectInvite(inviterJid, invite);
   }
 
   @visibleForTesting
@@ -11730,9 +11739,11 @@ class XmppService extends ChangeNotifier {
         final invite = parseMucDirectInvite(message.messageStanza);
         if (invite != null) {
           body = stripMucDirectInviteFallback(message.messageStanza, body);
-          if (from != (_currentUserBareJid ?? '') &&
-              message.source == MessageSource.live) {
-            handleDirectInviteForTesting(from, invite);
+          // Surface the invite regardless of whether it was observed live
+          // or replayed from a XEP-0313 MAM catch-up (e.g. an invite
+          // received while this device was offline), so it isn't missed.
+          if (from != (_currentUserBareJid ?? '')) {
+            _handleDirectInvite(from, invite);
           }
         }
         if (reaction != null) {
@@ -11873,8 +11884,10 @@ class XmppService extends ChangeNotifier {
         body = stripMucDirectInviteFallback(message.messageStanza, body);
       }
       final outgoing = from == (_currentUserBareJid ?? '');
-      if (invite != null && !outgoing && message.source == MessageSource.live) {
-        handleDirectInviteForTesting(from, invite);
+      // As above, don't gate this on message.source: carbons of an invite
+      // received on another resource should surface here too.
+      if (invite != null && !outgoing) {
+        _handleDirectInvite(from, invite);
       }
       final targetBare = outgoing ? to : from;
       if (tombstone != null && targetBare.isNotEmpty) {

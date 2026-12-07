@@ -22,6 +22,30 @@ void main() {
     expect(service.contacts, isEmpty);
   });
 
+  test(
+    'direct invite is surfaced regardless of source (live, MAM or carbon)',
+    () {
+      // Regression test: xmpp_service used to only register a pending
+      // invite when the stanza was observed live, so an invite replayed
+      // from a XEP-0313 MAM catch-up (e.g. received while offline) or
+      // mirrored via a XEP-0280 carbon was silently dropped. The handler
+      // no longer takes a source, so it can't special-case 'live' again.
+      for (final inviter in [
+        'mam-inviter@example.com',
+        'carbon-inviter@example.com',
+        'live-inviter@example.com',
+      ]) {
+        final service = XmppService();
+        service.handleDirectInviteForTesting(
+          inviter,
+          MucDirectInvite(roomJid: room),
+        );
+        expect(service.pendingRoomInvites, hasLength(1));
+        expect(service.pendingRoomInvites.single.inviterJid, inviter);
+      }
+    },
+  );
+
   test('mediated invite creates a pending entry', () {
     final service = XmppService();
     final stanza = MessageStanza('id1', MessageStanzaType.NORMAL);
