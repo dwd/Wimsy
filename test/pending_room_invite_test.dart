@@ -59,18 +59,34 @@ void main() {
     expect(invite.inviterJid, 'bob@example.com');
   });
 
-  test('duplicate invites and invites to bookmarked rooms are ignored', () {
+  test('duplicate invites to the same room are ignored', () {
     final service = XmppService();
     final invite = MucDirectInvite(roomJid: room);
     service.handleDirectInviteForTesting('alice@example.com', invite);
     service.handleDirectInviteForTesting('bob@example.com', invite);
     expect(service.pendingRoomInvites, hasLength(1));
-
-    final bookmarked = XmppService()
-      ..seedBookmarks([ContactEntry(jid: room, isBookmark: true)]);
-    bookmarked.handleDirectInviteForTesting('alice@example.com', invite);
-    expect(bookmarked.pendingRoomInvites, isEmpty);
   });
+
+  test('invites to an already-joined room are ignored', () {
+    final invite = MucDirectInvite(roomJid: room);
+    final service = XmppService()..markRoomJoinedForTesting(room);
+    service.handleDirectInviteForTesting('alice@example.com', invite);
+    expect(service.pendingRoomInvites, isEmpty);
+  });
+
+  test(
+    'invites to a bookmarked-but-not-joined room are still surfaced',
+    () {
+      // A bookmark alone (e.g. autojoin failed, or the room was bookmarked
+      // on another device) should not hide a new invite - only an active
+      // join should.
+      final invite = MucDirectInvite(roomJid: room);
+      final service = XmppService()
+        ..seedBookmarks([ContactEntry(jid: room, isBookmark: true)]);
+      service.handleDirectInviteForTesting('alice@example.com', invite);
+      expect(service.pendingRoomInvites, hasLength(1));
+    },
+  );
 
   test('declining discards the entry without bookmarking', () {
     final service = XmppService();

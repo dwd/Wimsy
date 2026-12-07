@@ -3429,9 +3429,11 @@ class XmppService extends ChangeNotifier {
     return _applyBlockList();
   }
 
-  bool _isKnownRoom(String roomJid) {
-    return _bookmarks.any((entry) => entry.jid == roomJid) ||
-        (_rooms[roomJid]?.joined ?? false);
+  // Only an already-joined room should suppress a new invite: a bookmark
+  // without an active join (e.g. autojoin failed, or the room was bookmarked
+  // on another device) still warrants surfacing the invite to the user.
+  bool _isJoinedRoom(String roomJid) {
+    return _rooms[roomJid]?.joined ?? false;
   }
 
   void _notePendingRoomInvite({
@@ -3443,7 +3445,7 @@ class XmppService extends ChangeNotifier {
   }) {
     final normalized = _bareJid(roomJid);
     if (normalized.isEmpty ||
-        _isKnownRoom(normalized) ||
+        _isJoinedRoom(normalized) ||
         _pendingRoomInvites.containsKey(normalized)) {
       return;
     }
@@ -3475,6 +3477,13 @@ class XmppService extends ChangeNotifier {
   @visibleForTesting
   void handleDirectInviteForTesting(String inviterJid, MucDirectInvite invite) {
     _handleDirectInvite(inviterJid, invite);
+  }
+
+  @visibleForTesting
+  void markRoomJoinedForTesting(String roomJid) {
+    final normalized = _bareJid(roomJid);
+    final existing = _rooms[normalized] ?? RoomEntry(roomJid: normalized);
+    _rooms[normalized] = existing.copyWith(joined: true);
   }
 
   @visibleForTesting
