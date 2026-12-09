@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_webxdc/flutter_webxdc.dart';
 import 'package:http/http.dart' as http;
@@ -3917,6 +3918,7 @@ class XmppService extends ChangeNotifier {
       contentType: contentType,
       isRoom: false,
       body: body,
+      disposition: 'inline',
     );
   }
 
@@ -3934,6 +3936,7 @@ class XmppService extends ChangeNotifier {
       contentType: contentType,
       isRoom: true,
       body: body,
+      disposition: 'inline',
     );
   }
 
@@ -3991,6 +3994,7 @@ class XmppService extends ChangeNotifier {
     required bool isRoom,
     String? contentType,
     String? body,
+    String disposition = 'attachment',
   }) async {
     if (bytes.isEmpty) {
       return 'File is empty.';
@@ -4030,6 +4034,9 @@ class XmppService extends ChangeNotifier {
     final bodyText = (body != null && body.trim().isNotEmpty)
         ? body.trim()
         : url;
+    // XEP-0300: sha-256 content hash of the uploaded bytes, carried in the
+    // XEP-0446 file metadata so recipients can verify integrity.
+    final hashBase64 = base64Encode(crypto.sha256.convert(bytes).bytes);
     final stanza = _buildOobMessageStanza(
       targetJid: normalized,
       messageId: messageId,
@@ -4037,6 +4044,10 @@ class XmppService extends ChangeNotifier {
       description: description.isEmpty ? null : description,
       isRoom: isRoom,
       body: bodyText,
+      mimeType: contentType,
+      fileSize: bytes.length,
+      disposition: disposition,
+      hashBase64: hashBase64,
     );
     connection.writeStanza(stanza);
     final rawXml = _serializeStanza(stanza);
@@ -4137,6 +4148,9 @@ class XmppService extends ChangeNotifier {
       isRoom: isRoom,
       body: bodyText,
       threadId: threadId,
+      // WebXDC widgets aren't "files"/"photos" in XEP-0447's sense; keep
+      // sharing them via plain OOB only.
+      addFileSharing: false,
     );
     connection.writeStanza(stanza);
     final rawXml = _serializeStanza(stanza);
@@ -9935,6 +9949,16 @@ class XmppService extends ChangeNotifier {
     return headers.keys.any((key) => key.toLowerCase() == target);
   }
 
+  // Builds a file/media-sharing message. Primary mechanism is XEP-0447
+  // Stateless File Sharing (`urn:xmpp:sfs:0`), wrapping a XEP-0446 file
+  // metadata element (`urn:xmpp:file:metadata:0`) and a XEP-0066-free
+  // `<sources/>` pointing at [url]. A legacy `jabber:x:oob` `<x/>` child
+  // is always included alongside for older/other clients that don't
+  // understand SFS yet (many real-world SFS deployments do the same). For
+  // image/video/audio [mimeType]s we additionally add a XEP-0385 Stateless
+  // Inline Media Sharing compatibility `<reference/>` per XEP-0447 §4.3.
+  // [addFileSharing] lets callers that aren't sharing an actual "file"
+  // (e.g. WebXDC widgets) opt out and keep sending plain OOB.
   MessageStanza _buildOobMessageStanza({
     required String targetJid,
     required String messageId,
@@ -9943,6 +9967,13 @@ class XmppService extends ChangeNotifier {
     required bool isRoom,
     String? body,
     String? threadId,
+    String? mimeType,
+    int? fileSize,
+    String disposition = 'attachment',
+    String? hashBase64,
+    int? width,
+    int? height,
+    bool addFileSharing = true,
   }) {
     final stanza = MessageStanza(
       messageId,
@@ -9959,12 +9990,37 @@ class XmppService extends ChangeNotifier {
       thread.textValue = trimmedThreadId;
       stanza.addChild(thread);
     }
+    final trimmedDescription = description?.trim();
+    if (addFileSharing) {
+      stanza.addChild(
+        _buildFileSharingElement(
+          url: url,
+          description: trimmedDescription,
+          disposition: disposition,
+          mimeType: mimeType,
+          fileName: trimmedDescription,
+          fileSize: fileSize,
+          hashBase64: hashBase64,
+          width: width,
+          height: height,
+        ),
+      );
+      final simsReference = _buildSimsCompatReference(
+        url: url,
+        fileName: trimmedDescription,
+        fileSize: fileSize,
+        mimeType: mimeType,
+        hashBase64: hashBase64,
+      );
+      if (simsReference != null) {
+        stanza.addChild(simsReference);
+      }
+    }
     final oob = XmppElement()..name = 'x';
     oob.addAttribute(XmppAttribute('xmlns', 'jabber:x:oob'));
     final urlElement = XmppElement()..name = 'url';
     urlElement.textValue = url;
     oob.addChild(urlElement);
-    final trimmedDescription = description?.trim();
     if (trimmedDescription != null && trimmedDescription.isNotEmpty) {
       final descElement = XmppElement()..name = 'desc';
       descElement.textValue = trimmedDescription;
@@ -9983,6 +10039,138 @@ class XmppService extends ChangeNotifier {
       stanza.addChild(markable);
     }
     return stanza;
+  }
+
+  // XEP-0447 §3.2/§4: `<file-sharing/>` wrapping a XEP-0446 `<file/>`
+  // metadata element and a `<sources/>` list with a single `<url-data/>`
+  // source (the only source type we produce, since we always have a
+  // plain HTTP(S) URL from HTTP Upload or Jingle-over-HTTP).
+  XmppElement _buildFileSharingElement({
+    required String url,
+    String? description,
+    required String disposition,
+    String? mimeType,
+    String? fileName,
+    int? fileSize,
+    String? hashBase64,
+    int? width,
+    int? height,
+  }) {
+    final fileSharing = XmppElement()..name = 'file-sharing';
+    fileSharing.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sfs:0'));
+    fileSharing.addAttribute(XmppAttribute('disposition', disposition));
+    fileSharing.addChild(
+      _buildFileMetadataElement(
+        xmlns: 'urn:xmpp:file:metadata:0',
+        description: description,
+        mimeType: mimeType,
+        fileName: fileName,
+        fileSize: fileSize,
+        hashBase64: hashBase64,
+        width: width,
+        height: height,
+      ),
+    );
+    final sources = XmppElement()..name = 'sources';
+    final urlData = XmppElement()..name = 'url-data';
+    urlData.addAttribute(
+      XmppAttribute('xmlns', 'http://jabber.org/protocol/url-data'),
+    );
+    urlData.addAttribute(XmppAttribute('target', url));
+    sources.addChild(urlData);
+    fileSharing.addChild(sources);
+    return fileSharing;
+  }
+
+  // Shared by the XEP-0446 `<file/>` metadata used in SFS and the
+  // structurally-similar XEP-0234 Jingle `<file/>` element reused by SIMS.
+  XmppElement _buildFileMetadataElement({
+    required String xmlns,
+    String? description,
+    String? mimeType,
+    String? fileName,
+    int? fileSize,
+    String? hashBase64,
+    int? width,
+    int? height,
+  }) {
+    final file = XmppElement()..name = 'file';
+    file.addAttribute(XmppAttribute('xmlns', xmlns));
+    if (mimeType != null && mimeType.isNotEmpty) {
+      final mediaType = XmppElement()..name = 'media-type';
+      mediaType.textValue = mimeType;
+      file.addChild(mediaType);
+    }
+    if (fileName != null && fileName.isNotEmpty) {
+      final name = XmppElement()..name = 'name';
+      name.textValue = fileName;
+      file.addChild(name);
+    }
+    if (fileSize != null) {
+      final size = XmppElement()..name = 'size';
+      size.textValue = fileSize.toString();
+      file.addChild(size);
+    }
+    if (width != null && height != null) {
+      final dimensions = XmppElement()..name = 'dimensions';
+      dimensions.textValue = '${width}x$height';
+      file.addChild(dimensions);
+    }
+    if (hashBase64 != null && hashBase64.isNotEmpty) {
+      final hash = XmppElement()..name = 'hash';
+      hash.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:hashes:2'));
+      hash.addAttribute(XmppAttribute('algo', 'sha-256'));
+      hash.textValue = hashBase64;
+      file.addChild(hash);
+    }
+    if (description != null && description.isNotEmpty) {
+      final desc = XmppElement()..name = 'desc';
+      desc.textValue = description;
+      file.addChild(desc);
+    }
+    return file;
+  }
+
+  // XEP-0447 §4.3: for image/video/audio shares, add a XEP-0385 Stateless
+  // Inline Media Sharing compatibility `<reference/>` alongside the SFS
+  // `<file-sharing/>` element, so clients that only understand SIMS can
+  // still render an inline preview. Returns null for non-media types.
+  XmppElement? _buildSimsCompatReference({
+    required String url,
+    String? fileName,
+    int? fileSize,
+    String? mimeType,
+    String? hashBase64,
+  }) {
+    if (mimeType == null ||
+        !(mimeType.startsWith('image/') ||
+            mimeType.startsWith('video/') ||
+            mimeType.startsWith('audio/'))) {
+      return null;
+    }
+    final mediaSharing = XmppElement()..name = 'media-sharing';
+    mediaSharing.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sims:1'));
+    mediaSharing.addChild(
+      _buildFileMetadataElement(
+        xmlns: 'urn:xmpp:jingle:apps:file-transfer:5',
+        mimeType: mimeType,
+        fileName: fileName,
+        fileSize: fileSize,
+        hashBase64: hashBase64,
+      ),
+    );
+    final sources = XmppElement()..name = 'sources';
+    final sourceReference = XmppElement()..name = 'reference';
+    sourceReference.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reference:0'));
+    sourceReference.addAttribute(XmppAttribute('type', 'data'));
+    sourceReference.addAttribute(XmppAttribute('uri', url));
+    sources.addChild(sourceReference);
+    mediaSharing.addChild(sources);
+    final reference = XmppElement()..name = 'reference';
+    reference.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reference:0'));
+    reference.addAttribute(XmppAttribute('type', 'data'));
+    reference.addChild(mediaSharing);
+    return reference;
   }
 
   // XEP-0491: build a state-update message reusing [threadId] with a
@@ -14836,6 +15024,12 @@ class XmppService extends ChangeNotifier {
             );
       final MessageStanza stanza;
       if (message.oobUrl != null && message.oobUrl!.isNotEmpty) {
+        final mimeType = message.fileMime;
+        final isMedia =
+            mimeType != null &&
+            (mimeType.startsWith('image/') ||
+                mimeType.startsWith('video/') ||
+                mimeType.startsWith('audio/'));
         stanza = _buildOobMessageStanza(
           targetJid: resend.jid,
           messageId: id,
@@ -14843,6 +15037,9 @@ class XmppService extends ChangeNotifier {
           description: message.oobDescription,
           isRoom: resend.isRoom,
           body: message.body,
+          mimeType: mimeType,
+          fileSize: message.fileSize,
+          disposition: isMedia ? 'inline' : 'attachment',
         );
       } else if (resend.isRoom) {
         stanza = MessageStanza(id, MessageStanzaType.GROUPCHAT)

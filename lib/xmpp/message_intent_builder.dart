@@ -12,11 +12,34 @@ class ReactionUpdate {
   final List<String> reactions;
 }
 
+// Inbound out-of-band file/media reference, parsed with a three-way
+// fallback priority (see MessageStanzaParser.extractOobInfo):
+// XEP-0447 Stateless File Sharing (`urn:xmpp:sfs:0`) first, then XEP-0385
+// Stateless Inline Media Sharing (`urn:xmpp:sims:1`), then legacy XEP-0066
+// `jabber:x:oob` last. [disposition], [mimeType], [fileName], [fileSize],
+// [width] and [height] are only populated when the richer SFS/SIMS
+// metadata was present; plain `jabber:x:oob` only ever yields [url] and
+// [description].
 class OobInfo {
-  const OobInfo({required this.url, this.description});
+  const OobInfo({
+    required this.url,
+    this.description,
+    this.disposition,
+    this.mimeType,
+    this.fileName,
+    this.fileSize,
+    this.width,
+    this.height,
+  });
 
   final String url;
   final String? description;
+  final String? disposition;
+  final String? mimeType;
+  final String? fileName;
+  final int? fileSize;
+  final int? width;
+  final int? height;
 }
 
 /// The human-readable marking of a XEP-0258 `<securitylabel/>` envelope.

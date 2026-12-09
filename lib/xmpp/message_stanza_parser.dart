@@ -52,8 +52,39 @@ class MessageStanzaParser {
     return element?.getAttribute('id')?.value;
   }
 
+  // Inbound file/media reference, resolved with a three-way fallback
+  // priority: XEP-0447 Stateless File Sharing (`urn:xmpp:sfs:0`) first, as
+  // it's the richest source we now send ourselves; then XEP-0385 Stateless
+  // Inline Media Sharing (`urn:xmpp:sims:1`), sent by some clients as a
+  // compatibility reference alongside (or instead of) SFS; then legacy
+  // XEP-0066 `jabber:x:oob` last, for backward-compat with older/other
+  // clients and MAM-archived old messages.
   OobInfo? extractOobInfo(XmppElement stanza) {
     for (final candidate in _candidateMessages(stanza)) {
+      for (final child in candidate.children) {
+        if (child.name == 'file-sharing' &&
+            child.getAttribute('xmlns')?.value == 'urn:xmpp:sfs:0') {
+          final info = _parseFileSharing(child);
+          if (info != null) {
+            return info;
+          }
+        }
+      }
+      for (final child in candidate.children) {
+        if (child.name != 'reference' ||
+            child.getAttribute('xmlns')?.value != 'urn:xmpp:reference:0') {
+          continue;
+        }
+        final mediaSharing = child.getChild('media-sharing');
+        if (mediaSharing == null ||
+            mediaSharing.getAttribute('xmlns')?.value != 'urn:xmpp:sims:1') {
+          continue;
+        }
+        final info = _parseSimsMediaSharing(mediaSharing);
+        if (info != null) {
+          return info;
+        }
+      }
       for (final child in candidate.children) {
         if (child.name != 'x') {
           continue;
@@ -70,6 +101,103 @@ class MessageStanzaParser {
       }
     }
     return null;
+  }
+
+  // XEP-0447 §4: `<file-sharing/>` wraps a XEP-0446 `<file/>` metadata
+  // element and a `<sources/>` list; we only understand `<url-data/>`
+  // sources (XEP-0447 §3.2), which is all we ever send ourselves.
+  OobInfo? _parseFileSharing(XmppElement fileSharing) {
+    final sources = fileSharing.getChild('sources');
+    String? url;
+    if (sources != null) {
+      for (final source in sources.children) {
+        if (source.name != 'url-data') {
+          continue;
+        }
+        final target = source.getAttribute('target')?.value?.trim();
+        if (target != null && target.isNotEmpty) {
+          url = target;
+          break;
+        }
+      }
+    }
+    if (url == null || url.isEmpty) {
+      return null;
+    }
+    final disposition = fileSharing.getAttribute('disposition')?.value;
+    final file = fileSharing.getChild('file');
+    final mimeType = file?.getChild('media-type')?.textValue?.trim();
+    final fileName = file?.getChild('name')?.textValue?.trim();
+    final sizeText = file?.getChild('size')?.textValue?.trim();
+    final fileSize = (sizeText != null) ? int.tryParse(sizeText) : null;
+    final description = file?.getChild('desc')?.textValue?.trim();
+    int? width;
+    int? height;
+    final dimensions = file?.getChild('dimensions')?.textValue?.trim();
+    if (dimensions != null && dimensions.contains('x')) {
+      final parts = dimensions.split('x');
+      if (parts.length == 2) {
+        width = int.tryParse(parts[0]);
+        height = int.tryParse(parts[1]);
+      }
+    }
+    return OobInfo(
+      url: url,
+      description: (description != null && description.isNotEmpty)
+          ? description
+          : null,
+      disposition: (disposition != null && disposition.isNotEmpty)
+          ? disposition
+          : null,
+      mimeType: (mimeType != null && mimeType.isNotEmpty) ? mimeType : null,
+      fileName: (fileName != null && fileName.isNotEmpty) ? fileName : null,
+      fileSize: fileSize,
+      width: width,
+      height: height,
+    );
+  }
+
+  // XEP-0385 §4: `<media-sharing/>` wraps a XEP-0234 Jingle
+  // `<file/>` metadata element and a `<sources/>` list of `<reference/>`
+  // (or, per some implementations, `<url-data/>`) elements.
+  OobInfo? _parseSimsMediaSharing(XmppElement mediaSharing) {
+    final sources = mediaSharing.getChild('sources');
+    String? url;
+    if (sources != null) {
+      for (final source in sources.children) {
+        if (source.name == 'reference') {
+          final uri = source.getAttribute('uri')?.value?.trim();
+          if (uri != null && uri.isNotEmpty) {
+            url = uri;
+            break;
+          }
+        } else if (source.name == 'url-data') {
+          final target = source.getAttribute('target')?.value?.trim();
+          if (target != null && target.isNotEmpty) {
+            url = target;
+            break;
+          }
+        }
+      }
+    }
+    if (url == null || url.isEmpty) {
+      return null;
+    }
+    final file = mediaSharing.getChild('file');
+    final mimeType = file?.getChild('media-type')?.textValue?.trim();
+    final fileName = file?.getChild('name')?.textValue?.trim();
+    final sizeText = file?.getChild('size')?.textValue?.trim();
+    final fileSize = (sizeText != null) ? int.tryParse(sizeText) : null;
+    final description = file?.getChild('desc')?.textValue?.trim();
+    return OobInfo(
+      url: url,
+      description: (description != null && description.isNotEmpty)
+          ? description
+          : null,
+      mimeType: (mimeType != null && mimeType.isNotEmpty) ? mimeType : null,
+      fileName: (fileName != null && fileName.isNotEmpty) ? fileName : null,
+      fileSize: fileSize,
+    );
   }
 
   // XEP-0258: extracts the human-readable marking of a `<securitylabel/>`

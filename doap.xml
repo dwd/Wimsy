@@ -293,6 +293,13 @@
     </doap:implements>
     <doap:implements>
       <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0300.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang="en">Only sha-256 is computed/verified, used as the &lt;hash xmlns='urn:xmpp:hashes:2' algo='sha-256'/&gt; content hash inside outgoing XEP-0446 file metadata.</xmpp:note>
+      </xmpp:SupportedXep>
+    </doap:implements>
+    <doap:implements>
+      <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0373.html"/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:note xml:lang="en">OpenPGP for XMPP (OX): per-account OpenPGP key pair generated via the vendored dart_pg library, with the public key published to the urn:xmpp:openpgp:0:public-keys:&lt;fingerprint&gt; and urn:xmpp:openpgp:0:metadata PEP nodes; the private key is stored only in secure storage, never in the Hive database.</xmpp:note>
@@ -303,6 +310,27 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0374.html"/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:note xml:lang="en">OpenPGP for XMPP: Instant Messaging. Outgoing 1:1 messages are wrapped in an &lt;openpgp xmlns='urn:xmpp:openpgp:0'/&gt; element whose base64 content is an OpenPGP message encrypted to the recipient's (and the sender's own) public key and signed with the sender's private key, carrying an XML envelope/payload/body document; selectable per-conversation alongside OMEMO/OMEMO2.</xmpp:note>
+      </xmpp:SupportedXep>
+    </doap:implements>
+    <doap:implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0385.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang="en">Outgoing-only compatibility element: image/video/audio shares sent via XEP-0447 also carry a SIMS &lt;reference xmlns='urn:xmpp:reference:0'&gt;&lt;media-sharing xmlns='urn:xmpp:sims:1'/&gt;&lt;/reference&gt; alongside, per XEP-0447 §4.3, for clients that only understand SIMS. Incoming SIMS references are parsed as a fallback source when no XEP-0447 file-sharing element is present.</xmpp:note>
+      </xmpp:SupportedXep>
+    </doap:implements>
+    <doap:implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0446.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang="en">File metadata (media-type, name, size, dimensions when known, XEP-0300 sha-256 hash, description) sent as part of outgoing XEP-0447 file-sharing messages, and parsed from incoming ones.</xmpp:note>
+      </xmpp:SupportedXep>
+    </doap:implements>
+    <doap:implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0447.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang="en">Stateless File Sharing is now the primary outbound mechanism for photo messages (disposition="inline") and generic file transfers (disposition="attachment"), carrying XEP-0446 file metadata and a &lt;sources&gt;&lt;url-data/&gt;&lt;/sources&gt; pointing at the HTTP Upload URL; a legacy jabber:x:oob &lt;x/&gt; element is always kept alongside for older/other clients. Inbound messages are parsed with a three-way fallback: XEP-0447 file-sharing first, then XEP-0385 SIMS, then plain XEP-0066 OOB.</xmpp:note>
       </xmpp:SupportedXep>
     </doap:implements>
     <doap:implements>

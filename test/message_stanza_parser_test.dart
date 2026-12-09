@@ -137,6 +137,130 @@ void main() {
     expect(info.description, 'Preview');
   });
 
+  test('extractOobInfo prefers XEP-0447 file-sharing over oob/sims', () {
+    final stanza = _chatStanza(
+      id: 'm-sfs1',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
+
+    final fileSharing = XmppElement()..name = 'file-sharing';
+    fileSharing.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sfs:0'));
+    fileSharing.addAttribute(XmppAttribute('disposition', 'attachment'));
+    final file = XmppElement()..name = 'file';
+    file.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:file:metadata:0'));
+    final mediaType = XmppElement()..name = 'media-type';
+    mediaType.textValue = 'application/pdf';
+    final name = XmppElement()..name = 'name';
+    name.textValue = 'report.pdf';
+    final size = XmppElement()..name = 'size';
+    size.textValue = '1024';
+    final desc = XmppElement()..name = 'desc';
+    desc.textValue = 'Quarterly report';
+    file.addChild(mediaType);
+    file.addChild(name);
+    file.addChild(size);
+    file.addChild(desc);
+    fileSharing.addChild(file);
+    final sources = XmppElement()..name = 'sources';
+    final urlData = XmppElement()..name = 'url-data';
+    urlData.addAttribute(
+      XmppAttribute('xmlns', 'http://jabber.org/protocol/url-data'),
+    );
+    urlData.addAttribute(
+      XmppAttribute('target', 'https://example.com/report.pdf'),
+    );
+    sources.addChild(urlData);
+    fileSharing.addChild(sources);
+    stanza.addChild(fileSharing);
+
+    // A legacy oob element should still be ignored in favour of SFS.
+    final oob = XmppElement()..name = 'x';
+    oob.addAttribute(XmppAttribute('xmlns', 'jabber:x:oob'));
+    final oobUrl = XmppElement()..name = 'url';
+    oobUrl.textValue = 'https://legacy.example.com/report.pdf';
+    oob.addChild(oobUrl);
+    stanza.addChild(oob);
+
+    final info = parser.extractOobInfo(stanza);
+    expect(info, isNotNull);
+    expect(info!.url, 'https://example.com/report.pdf');
+    expect(info.description, 'Quarterly report');
+    expect(info.disposition, 'attachment');
+    expect(info.mimeType, 'application/pdf');
+    expect(info.fileName, 'report.pdf');
+    expect(info.fileSize, 1024);
+  });
+
+  test(
+    'extractOobInfo falls back to XEP-0385 SIMS when no SFS is present',
+    () {
+      final stanza = _chatStanza(
+        id: 'm-sims1',
+        from: 'alice@example.com/phone',
+        to: 'bob@example.com/desktop',
+      );
+
+      final reference = XmppElement()..name = 'reference';
+      reference.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reference:0'));
+      reference.addAttribute(XmppAttribute('type', 'data'));
+      final mediaSharing = XmppElement()..name = 'media-sharing';
+      mediaSharing.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sims:1'));
+      final file = XmppElement()..name = 'file';
+      file.addAttribute(
+        XmppAttribute('xmlns', 'urn:xmpp:jingle:apps:file-transfer:5'),
+      );
+      final mediaType = XmppElement()..name = 'media-type';
+      mediaType.textValue = 'image/jpeg';
+      final name = XmppElement()..name = 'name';
+      name.textValue = 'photo.jpg';
+      file.addChild(mediaType);
+      file.addChild(name);
+      mediaSharing.addChild(file);
+      final sources = XmppElement()..name = 'sources';
+      final sourceRef = XmppElement()..name = 'reference';
+      sourceRef.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:reference:0'));
+      sourceRef.addAttribute(XmppAttribute('type', 'data'));
+      sourceRef.addAttribute(
+        XmppAttribute('uri', 'https://example.com/photo.jpg'),
+      );
+      sources.addChild(sourceRef);
+      mediaSharing.addChild(sources);
+      reference.addChild(mediaSharing);
+      stanza.addChild(reference);
+
+      final info = parser.extractOobInfo(stanza);
+      expect(info, isNotNull);
+      expect(info!.url, 'https://example.com/photo.jpg');
+      expect(info.mimeType, 'image/jpeg');
+      expect(info.fileName, 'photo.jpg');
+    },
+  );
+
+  test(
+    'extractOobInfo falls back to plain XEP-0066 oob when no SFS/SIMS present',
+    () {
+      final stanza = _chatStanza(
+        id: 'm-oobfallback',
+        from: 'alice@example.com/phone',
+        to: 'bob@example.com/desktop',
+      );
+
+      final oob = XmppElement()..name = 'x';
+      oob.addAttribute(XmppAttribute('xmlns', 'jabber:x:oob'));
+      final url = XmppElement()..name = 'url';
+      url.textValue = 'https://example.com/old-client-file.png';
+      oob.addChild(url);
+      stanza.addChild(oob);
+
+      final info = parser.extractOobInfo(stanza);
+      expect(info, isNotNull);
+      expect(info!.url, 'https://example.com/old-client-file.png');
+      expect(info.disposition, isNull);
+      expect(info.mimeType, isNull);
+    },
+  );
+
   test('extractSecurityLabel reads displaymarking text and colours', () {
     final stanza = _chatStanza(
       id: 'm-sl1',
