@@ -869,6 +869,31 @@ void main() {
     expect(parser.isWebxdcWidgetOffer(stanza), isTrue);
   });
 
+  test('isWebxdcWidgetOffer is true for a XEP-0447 file-sharing descriptor '
+      'declaring the webxdc media type', () {
+    final stanza = _chatStanza(
+      id: 'wx9b',
+      from: 'alice@example.com/phone',
+      to: 'bob@example.com/desktop',
+    );
+    final thread = XmppElement()..name = 'thread';
+    thread.textValue = '018fe972-ea89-7f4b-90f8-729b85b7f32d';
+    stanza.addChild(thread);
+
+    final fileSharing = XmppElement()..name = 'file-sharing';
+    fileSharing.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:sfs:0'));
+    fileSharing.addAttribute(XmppAttribute('disposition', 'inline'));
+    final file = XmppElement()..name = 'file';
+    file.addAttribute(XmppAttribute('xmlns', 'urn:xmpp:file:metadata:0'));
+    final mediaType = XmppElement()..name = 'media-type';
+    mediaType.textValue = 'application/webxdc+zip';
+    file.addChild(mediaType);
+    fileSharing.addChild(file);
+    stanza.addChild(fileSharing);
+
+    expect(parser.isWebxdcWidgetOffer(stanza), isTrue);
+  });
+
   test('isWebxdcWidgetOffer is false without a thread id', () {
     final stanza = _chatStanza(
       id: 'wx10',

@@ -429,8 +429,9 @@ class MessageStanzaParser {
   // XEP-0491: whether this stanza is the initial widget-sharing offer
   // (as opposed to a plain file/oob attachment, or a later widget
   // update). This requires a `<thread/>` id together with either an oob
-  // URL ending in `.xdc`, or a XEP-0385 `<sims/>` (media-sharing) child
-  // whose nested `<file/>` descriptor declares [webxdcMediaType].
+  // URL ending in `.xdc`, a XEP-0447 `<file-sharing/>` (SFS) element whose
+  // nested `<file/>` descriptor declares [webxdcMediaType], or a XEP-0385
+  // `<sims/>` (media-sharing) child with the same `<file/>` descriptor.
   bool isWebxdcWidgetOffer(XmppElement stanza, {String? oobUrl}) {
     if (extractThread(stanza) == null) {
       return false;
@@ -440,6 +441,17 @@ class MessageStanzaParser {
     }
     for (final candidate in _candidateMessages(stanza)) {
       for (final child in candidate.children) {
+        if (child.name == 'file-sharing' &&
+            child.getAttribute('xmlns')?.value == 'urn:xmpp:sfs:0') {
+          final mediaType = child
+              .getChild('file')
+              ?.getChild('media-type')
+              ?.textValue
+              ?.trim();
+          if (mediaType == webxdcMediaType) {
+            return true;
+          }
+        }
         if (child.name != 'sims' &&
             child.name != 'media-sharing') {
           continue;

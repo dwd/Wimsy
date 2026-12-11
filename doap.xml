@@ -330,7 +330,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0447.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Stateless File Sharing is now the primary outbound mechanism for photo messages (disposition="inline") and generic file transfers (disposition="attachment"), carrying XEP-0446 file metadata and a &lt;sources&gt;&lt;url-data/&gt;&lt;/sources&gt; pointing at the HTTP Upload URL; a legacy jabber:x:oob &lt;x/&gt; element is always kept alongside for older/other clients. Inbound messages are parsed with a three-way fallback: XEP-0447 file-sharing first, then XEP-0385 SIMS, then plain XEP-0066 OOB.</xmpp:note>
+        <xmpp:note xml:lang="en">Stateless File Sharing is now the primary outbound mechanism for photo messages and XEP-0491 WebXDC widget offers (both disposition="inline") and generic file transfers (disposition="attachment"), carrying XEP-0446 file metadata and a &lt;sources&gt;&lt;url-data/&gt;&lt;/sources&gt; pointing at the HTTP Upload URL; a legacy jabber:x:oob &lt;x/&gt; element is always kept alongside for older/other clients. Inbound messages are parsed with a three-way fallback: XEP-0447 file-sharing first, then XEP-0385 SIMS, then plain XEP-0066 OOB.</xmpp:note>
       </xmpp:SupportedXep>
     </doap:implements>
     <doap:implements>
@@ -420,7 +420,7 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0491.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Sending and hosting WebXDC widgets (thread-linked file-sharing/OOB attachment plus urn:xmpp:webxdc:0 state updates with document/summary/JSON payload), using the vendored flutter_webxdc plugin to render the sandboxed mini-app, for both 1:1 chats and MUC rooms; selfAddr uses the room's XEP-0421 occupant-id when disclosed via presence, falling back to the xmpp:&lt;bare jid&gt; form otherwise, and selfName derived per-chat as specified. The hosted mini-app's "share to chat" requests are relayed as an outgoing text message or file attachment to the same chat. Reopening a widget replays its full, ordered update history observed during the current app session (falling back to only the latest merged state after a restart).</xmpp:note>
+        <xmpp:note xml:lang="en">Sending and hosting WebXDC widgets (thread-linked XEP-0447 Stateless File Sharing attachment with disposition="inline", plus a legacy jabber:x:oob element for older clients, plus urn:xmpp:webxdc:0 state updates with document/summary/JSON payload), using the vendored flutter_webxdc plugin to render the sandboxed mini-app, for both 1:1 chats and MUC rooms; selfAddr uses the room's XEP-0421 occupant-id when disclosed via presence, falling back to the xmpp:&lt;bare jid&gt; form otherwise, and selfName derived per-chat as specified. The hosted mini-app's "share to chat" requests are relayed as an outgoing text message or file attachment to the same chat. Reopening a widget replays its full, ordered update history observed during the current app session (falling back to only the latest merged state after a restart).</xmpp:note>
       </xmpp:SupportedXep>
     </doap:implements>
     <doap:implements>

@@ -4140,6 +4140,9 @@ class XmppService extends ChangeNotifier {
     final bodyText = (body != null && body.trim().isNotEmpty)
         ? body.trim()
         : url;
+    // XEP-0300: sha-256 content hash of the uploaded bytes, carried in the
+    // XEP-0446 file metadata so recipients can verify integrity.
+    final hashBase64 = base64Encode(crypto.sha256.convert(bytes).bytes);
     final stanza = _buildOobMessageStanza(
       targetJid: normalized,
       messageId: messageId,
@@ -4148,9 +4151,12 @@ class XmppService extends ChangeNotifier {
       isRoom: isRoom,
       body: bodyText,
       threadId: threadId,
-      // WebXDC widgets aren't "files"/"photos" in XEP-0447's sense; keep
-      // sharing them via plain OOB only.
-      addFileSharing: false,
+      mimeType: webxdcMediaType,
+      fileSize: bytes.length,
+      // WebXDC widgets are shared "inline" - rendered as a mini-app
+      // widget rather than offered as a downloadable attachment.
+      disposition: 'inline',
+      hashBase64: hashBase64,
     );
     connection.writeStanza(stanza);
     final rawXml = _serializeStanza(stanza);
