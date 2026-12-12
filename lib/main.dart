@@ -2592,14 +2592,6 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                           tooltip: 'Add security label',
                         ),
                         const SizedBox(width: 4),
-                        IconButton(
-                          onPressed: canSend && _editingMessageId == null
-                              ? () => _sendLocation(activeChat, isBookmark)
-                              : null,
-                          icon: const Icon(Icons.location_on),
-                          tooltip: 'Share location',
-                        ),
-                        const SizedBox(width: 4),
                         _buildAttachmentButton(
                           context,
                           activeChat,
@@ -2817,6 +2809,9 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
               roomEntry: roomEntry,
             );
             break;
+          case _AttachmentAction.location:
+            _sendLocation(activeChat, isBookmark);
+            break;
         }
       },
       itemBuilder: (context) => [
@@ -2847,6 +2842,16 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
               Icon(Icons.widgets_outlined),
               SizedBox(width: 12),
               Text('Send mini app'),
+            ],
+          ),
+        ),
+        const PopupMenuItem<_AttachmentAction>(
+          value: _AttachmentAction.location,
+          child: Row(
+            children: [
+              Icon(Icons.location_on),
+              SizedBox(width: 12),
+              Text('Share location'),
             ],
           ),
         ),
@@ -8643,7 +8648,7 @@ String? _guessImageMimeType(String fileName) {
   }
 }
 
-enum _AttachmentAction { file, photo, webxdc }
+enum _AttachmentAction { file, photo, webxdc, location }
 
 enum _PresenceAction {
   online,
