@@ -27,10 +27,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Locations'), findsOneWidget);
     expect(
-      find.textContaining('Select raster, Shortbread or OpenMapTiles'),
+      find.textContaining('Download a free Shortbread map extract'),
       findsOneWidget,
     );
     expect(find.byTooltip('Select MBTiles'), findsOneWidget);
+    expect(find.byTooltip('Download map for my location'), findsOneWidget);
   });
 
   testWidgets('opens vector archives and handles a missing replacement', (

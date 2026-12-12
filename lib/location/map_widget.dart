@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'geofabrik_extract.dart';
 import 'geoloc.dart';
 import 'map_tiles.dart';
 
@@ -417,6 +418,7 @@ class _ExpandedLocationMap extends StatefulWidget {
 
 class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
   late String path = widget.path;
+  bool _downloading = false;
 
   Future<void> _selectMap() async {
     final result = await FilePicker.pickFiles(
@@ -430,11 +432,29 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
     if (mounted) setState(() => path = selected);
   }
 
+  Future<void> _downloadMap() async {
+    setState(() => _downloading = true);
+    final downloaded = await downloadGeofabrikExtractForCurrentLocation(
+      context,
+    );
+    if (mounted) {
+      setState(() {
+        _downloading = false;
+        if (downloaded != null) path = downloaded;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(widget.title),
       actions: [
+        IconButton(
+          onPressed: _downloading ? null : _downloadMap,
+          icon: const Icon(Icons.download),
+          tooltip: 'Download map for my location',
+        ),
         IconButton(
           onPressed: _selectMap,
           icon: const Icon(Icons.folder_open),
@@ -444,11 +464,12 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
     ),
     body: Column(
       children: [
+        if (_downloading) const LinearProgressIndicator(),
         if (path.isEmpty)
           const Padding(
             padding: EdgeInsets.all(8),
             child: Text(
-              'Select raster, Shortbread or OpenMapTiles vector MBTiles. Free Shortbread extracts are available at extract.bbbike.org.',
+              'Download a free Shortbread map extract for your current location from Geofabrik using the download button above, or select a raster, Shortbread or OpenMapTiles vector MBTiles file manually (also available at extract.bbbike.org).',
             ),
           ),
         Expanded(
@@ -492,6 +513,7 @@ class AllContactsLocationsMap extends StatefulWidget {
 
 class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
   String? _path;
+  bool _downloading = false;
 
   @override
   void initState() {
@@ -517,6 +539,19 @@ class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
     if (mounted) setState(() => _path = selected);
   }
 
+  Future<void> _downloadMap() async {
+    setState(() => _downloading = true);
+    final downloaded = await downloadGeofabrikExtractForCurrentLocation(
+      context,
+    );
+    if (mounted) {
+      setState(() {
+        _downloading = false;
+        if (downloaded != null) _path = downloaded;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final path = _path ?? widget.path;
@@ -524,6 +559,11 @@ class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
       appBar: AppBar(
         title: const Text('Contact locations'),
         actions: [
+          IconButton(
+            onPressed: _downloading ? null : _downloadMap,
+            icon: const Icon(Icons.download),
+            tooltip: 'Download map for my location',
+          ),
           IconButton(
             onPressed: _selectMap,
             icon: const Icon(Icons.folder_open),
@@ -533,11 +573,12 @@ class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
       ),
       body: Column(
         children: [
+          if (_downloading) const LinearProgressIndicator(),
           if (path.isEmpty)
             const Padding(
               padding: EdgeInsets.all(8),
               child: Text(
-                'Select raster, Shortbread or OpenMapTiles vector MBTiles. Free Shortbread extracts are available at extract.bbbike.org.',
+                'Download a free Shortbread map extract for your current location from Geofabrik using the download button above, or select a raster, Shortbread or OpenMapTiles vector MBTiles file manually (also available at extract.bbbike.org).',
               ),
             ),
           Expanded(
