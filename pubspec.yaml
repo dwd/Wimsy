@@ -74,17 +74,25 @@ dependencies:
   # XEP-0258: parses/renders security labels against a Security Policy
   # Information File (SPIF). Now pinned to a specific commit on its
   # public GitHub repository rather than a local path dependency.
+  # NOTE: ref bumped to 28b526e to pick up NATO STANAG 4774 improvements
+  # (CreationDateTime/ReviewDateTime/OriginatorID/PrivacyMark fields on
+  # Label/Clearance, case-insensitive classification/category lookups,
+  # Category/@URI on NATO XML output, alternative/metadata/legacy NATO
+  # label root element support), matching the flutter_spiffing bump below.
   spiffing:
     git:
       url: https://github.com/dwd/spiffing-dart.git
-      ref: a883226
+      ref: 28b526e
   # XEP-0258: Flutter widgets (label editor/picker) for the `spiffing`
   # SPIF/Label/Clearance model above. Now pinned to a specific commit on
   # its public GitHub repository rather than a local path dependency.
+  # NOTE: ref bumped to 7295d0d to pick up the corresponding spiffing-dart
+  # bump above; purely additive on the spiffing side, no public API
+  # changes affecting flutter_spiffing.
   flutter_spiffing:
     git:
       url: https://github.com/dwd/flutter_spiffing.git
-      ref: ab107a98633c86d5b230aac562dd29a465cf8f1
+      ref: 7295d0d3b4bc7cfe2a1cf798357ee407810f0cd
   # Used directly (not just transitively via spiffing/xmpp_stone) to
   # round-trip a persisted/staged XEP-0258 <securitylabel/> element
   # between its XML text form and an XmppElement tree.

@@ -612,8 +612,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: ab107a98633c86d5b230aac562dd29a465cf8f1
-      resolved-ref: ab107a98633c86d5b230aac562dd29a465cf8f18
+      ref: "7295d0d3b4bc7cfe2a1cf798357ee407810f0cd"
+      resolved-ref: "7295d0d3b4bc7cfe2a1cf798357ee407810f0cdc"
       url: "https://github.com/dwd/flutter_spiffing.git"
     source: git
     version: "0.0.1"
@@ -1481,8 +1481,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: a883226
-      resolved-ref: a88322645fedc86bab6ec45073324c883713af80
+      ref: "28b526e"
+      resolved-ref: "28b526ef8d22c1edeeb07879b2e70886c13e42d0"
       url: "https://github.com/dwd/spiffing-dart.git"
     source: git
     version: "0.1.0"
