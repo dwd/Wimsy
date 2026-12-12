@@ -3240,8 +3240,10 @@ class XmppService extends ChangeNotifier {
   }
 
   // XEP-0424: sends an outgoing retraction for our own message [retractId]
-  // (its origin-id/messageId) in room [roomJid], then immediately applies
-  // it locally, mirroring [retractMessage].
+  // in room [roomJid], then immediately applies it locally, mirroring
+  // [retractMessage]. Callers (see main.dart) pass the message's
+  // XEP-0359 stanza-id here, as the spec requires for MUC, falling back
+  // to the stanza id attribute only when no stanza-id is known yet.
   void retractRoomMessage({
     required String roomJid,
     required String retractId,
@@ -3799,6 +3801,7 @@ class XmppService extends ChangeNotifier {
       oobUrl: null,
       rawXml: rawXml,
       timestamp: DateTime.now(),
+      senderOccupantId: _roomSelfOccupantIds[normalized],
     );
   }
 
@@ -4925,6 +4928,7 @@ class XmppService extends ChangeNotifier {
         oobUrl: message.oobUrl,
         rawXml: message.rawXml ?? _buildIncomingGroupFallbackXml(message),
         timestamp: message.timestamp,
+        senderOccupantId: message.occupantId,
       );
       if (applied) {
         return;
@@ -9156,6 +9160,7 @@ class XmppService extends ChangeNotifier {
     required DateTime timestamp,
     String? oobUrl,
     String? oobDescription,
+    String? senderOccupantId,
   }) {
     final normalized = _bareJid(roomJid);
     final list = _roomMessages[normalized];
@@ -9172,6 +9177,7 @@ class XmppService extends ChangeNotifier {
       rawXml: rawXml,
       timestamp: timestamp,
       matchSenderBare: false,
+      senderOccupantId: senderOccupantId,
     );
     if (applied) {
       notifyListeners();
@@ -9190,6 +9196,7 @@ class XmppService extends ChangeNotifier {
     required bool matchSenderBare,
     String? oobUrl,
     String? oobDescription,
+    String? senderOccupantId,
   }) {
     return ChatMessageMutations.applyCorrectionInList(
       list,
@@ -9202,6 +9209,7 @@ class XmppService extends ChangeNotifier {
       bareJid: _bareJid,
       oobUrl: oobUrl,
       oobDescription: oobDescription,
+      senderOccupantId: senderOccupantId,
     );
   }
 
@@ -10335,8 +10343,11 @@ class XmppService extends ChangeNotifier {
     return replace;
   }
 
-  // XEP-0424: builds the `<retract id='.../>` element targeting the
-  // origin-id/messageId of the message we're retracting.
+  // XEP-0424: builds the `<retract id='.../>` element. For MUC this
+  // targets the XEP-0359 stanza-id of the message being retracted, as
+  // the spec requires; for 1:1 (or when a room message has no confirmed
+  // stanza-id yet) it falls back to the stanza id attribute instead -
+  // see the caller in main.dart.
   XmppElement _buildRetractElement(String retractId) {
     final retract = XmppElement()..name = 'retract';
     retract.addAttribute(XmppAttribute('xmlns', _retractNamespace));

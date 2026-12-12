@@ -2,6 +2,11 @@ import '../models/chat_message.dart';
 import 'message_intent_builder.dart';
 
 class ChatMessageMutations {
+  // XEP-0308: finds the message in [list] to correct. The specification
+  // targets the message id attribute, so that is checked first; for MUC
+  // ([matchSenderBare] is false) an archived/live message whose id
+  // attribute no longer matches (e.g. it was rewritten by the room) can
+  // still be targeted via its XEP-0359 [stanzaId] as a fallback.
   static bool applyCorrectionInList(
     List<ChatMessage> list, {
     required String sender,
@@ -13,10 +18,17 @@ class ChatMessageMutations {
     required String Function(String jid) bareJid,
     String? oobUrl,
     String? oobDescription,
+    String? senderOccupantId,
   }) {
     for (var i = list.length - 1; i >= 0; i--) {
       final existing = list[i];
-      if (existing.messageId != replaceId) {
+      final matchesId =
+          existing.messageId == replaceId ||
+          (!matchSenderBare &&
+              existing.stanzaId != null &&
+              existing.stanzaId!.isNotEmpty &&
+              existing.stanzaId == replaceId);
+      if (!matchesId) {
         continue;
       }
       if (matchSenderBare) {
@@ -24,7 +36,15 @@ class ChatMessageMutations {
           continue;
         }
       } else {
-        if (existing.from != sender) {
+        final existingOccupantId = existing.senderOccupantId;
+        if (existingOccupantId != null &&
+            existingOccupantId.isNotEmpty &&
+            senderOccupantId != null &&
+            senderOccupantId.isNotEmpty) {
+          if (existingOccupantId != senderOccupantId) {
+            continue;
+          }
+        } else if (existing.from != sender) {
           continue;
         }
       }
@@ -86,7 +106,17 @@ class ChatMessageMutations {
   }) {
     for (var i = list.length - 1; i >= 0; i--) {
       final existing = list[i];
-      if (existing.messageId != retractId) {
+      // XEP-0424 targets the XEP-0359 stanza-id in MUC, so that is checked
+      // first; fall back to the plain message id attribute for clients
+      // that send that instead ("stanza attribute id"), as our own
+      // outgoing retractions do until a stanza-id has been confirmed.
+      final matchesId = matchSenderBare
+          ? existing.messageId == retractId
+          : (existing.stanzaId != null &&
+                    existing.stanzaId!.isNotEmpty &&
+                    existing.stanzaId == retractId) ||
+                existing.messageId == retractId;
+      if (!matchesId) {
         continue;
       }
       if (matchSenderBare) {

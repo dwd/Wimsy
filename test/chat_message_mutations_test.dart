@@ -239,6 +239,181 @@ void main() {
   );
 
   test(
+    'applyRetractionInList (MUC) matches by XEP-0359 stanza-id, per spec',
+    () {
+      final list = <ChatMessage>[
+        _message(
+          from: 'alice',
+          to: 'room@conference.example.com',
+          body: 'hello room',
+          id: 'm-retract-stanzaid-1',
+          stanzaId: 'archive-stanza-retract-1',
+        ),
+      ];
+
+      final applied = ChatMessageMutations.applyRetractionInList(
+        list,
+        sender: 'alice',
+        retractId: 'archive-stanza-retract-1',
+        timestamp: DateTime.utc(2026, 1, 3),
+        matchSenderBare: false,
+        bareJid: (jid) => jid,
+      );
+
+      expect(applied, isTrue);
+      expect(list.single.retracted, isTrue);
+    },
+  );
+
+  test(
+    'applyRetractionInList (MUC) falls back to the messageId ("stanza '
+    'attribute id") when it does not match the stanza-id',
+    () {
+      final list = <ChatMessage>[
+        _message(
+          from: 'alice',
+          to: 'room@conference.example.com',
+          body: 'hello room',
+          id: 'm-retract-fallback-1',
+          stanzaId: 'archive-stanza-retract-2',
+        ),
+      ];
+
+      final applied = ChatMessageMutations.applyRetractionInList(
+        list,
+        sender: 'alice',
+        retractId: 'm-retract-fallback-1',
+        timestamp: DateTime.utc(2026, 1, 3),
+        matchSenderBare: false,
+        bareJid: (jid) => jid,
+      );
+
+      expect(applied, isTrue);
+      expect(list.single.retracted, isTrue);
+    },
+  );
+
+  test(
+    'applyCorrectionInList (MUC) matches by messageId first, per spec',
+    () {
+      final list = <ChatMessage>[
+        _message(
+          from: 'alice',
+          to: 'room@conference.example.com',
+          body: 'old',
+          id: 'm-correct-1',
+          stanzaId: 'archive-stanza-correct-1',
+        ),
+      ];
+
+      final applied = ChatMessageMutations.applyCorrectionInList(
+        list,
+        sender: 'alice',
+        replaceId: 'm-correct-1',
+        newBody: 'new',
+        rawXml: '<message/>',
+        timestamp: DateTime.utc(2026, 1, 2),
+        matchSenderBare: false,
+        bareJid: (jid) => jid,
+      );
+
+      expect(applied, isTrue);
+      expect(list.single.body, 'new');
+    },
+  );
+
+  test(
+    'applyCorrectionInList (MUC) falls back to the XEP-0359 stanza-id '
+    'when the messageId no longer matches',
+    () {
+      final list = <ChatMessage>[
+        _message(
+          from: 'alice',
+          to: 'room@conference.example.com',
+          body: 'old',
+          id: 'm-correct-2',
+          stanzaId: 'archive-stanza-correct-2',
+        ),
+      ];
+
+      final applied = ChatMessageMutations.applyCorrectionInList(
+        list,
+        sender: 'alice',
+        replaceId: 'archive-stanza-correct-2',
+        newBody: 'new',
+        rawXml: '<message/>',
+        timestamp: DateTime.utc(2026, 1, 2),
+        matchSenderBare: false,
+        bareJid: (jid) => jid,
+      );
+
+      expect(applied, isTrue);
+      expect(list.single.body, 'new');
+    },
+  );
+
+  test(
+    'applyCorrectionInList (1:1) does not fall back to stanza-id, since '
+    '1:1 has no room-assigned archive id to disclose to the peer',
+    () {
+      final list = <ChatMessage>[
+        _message(
+          from: 'alice@example.com',
+          to: 'bob@example.com',
+          body: 'old',
+          id: 'm-correct-1to1',
+          stanzaId: 'private-archive-id',
+        ),
+      ];
+
+      final applied = ChatMessageMutations.applyCorrectionInList(
+        list,
+        sender: 'alice@example.com',
+        replaceId: 'private-archive-id',
+        newBody: 'new',
+        rawXml: '<message/>',
+        timestamp: DateTime.utc(2026, 1, 2),
+        matchSenderBare: true,
+        bareJid: (jid) => jid,
+      );
+
+      expect(applied, isFalse);
+      expect(list.single.body, 'old');
+    },
+  );
+
+  test(
+    'applyCorrectionInList (MUC) rejects a correction from a different '
+    'occupant-id, even if the nickname matches',
+    () {
+      final list = <ChatMessage>[
+        _message(
+          from: 'alice',
+          to: 'room@conference.example.com',
+          body: 'old',
+          id: 'm-correct-occ-1',
+          senderOccupantId: 'occ-alice-1',
+        ),
+      ];
+
+      final applied = ChatMessageMutations.applyCorrectionInList(
+        list,
+        sender: 'alice',
+        replaceId: 'm-correct-occ-1',
+        newBody: 'spoofed',
+        rawXml: '<message/>',
+        timestamp: DateTime.utc(2026, 1, 2),
+        matchSenderBare: false,
+        bareJid: (jid) => jid,
+        senderOccupantId: 'occ-mallory-1',
+      );
+
+      expect(applied, isFalse);
+      expect(list.single.body, 'old');
+    },
+  );
+
+  test(
     'applyModerationInList (XEP-0425) marks a matching message moderated '
     'and strikes it through when no reason is given',
     () {

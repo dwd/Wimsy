@@ -4946,7 +4946,16 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
     required ChatMessage message,
     required bool isRoom,
   }) async {
-    final retractId = message.messageId;
+    // XEP-0424 targets the stanza-id (XEP-0359) of the message being
+    // retracted in MUC, since that's the id the room and other occupants
+    // recognise; fall back to the plain stanza id attribute if a
+    // stanza-id was never assigned (e.g. the room doesn't support
+    // XEP-0359, or the echo/carbon confirming it hasn't arrived yet). For
+    // 1:1 chats there is no stanza-id to prefer, so the stanza id
+    // attribute is used directly.
+    final retractId = isRoom
+        ? (message.stanzaId ?? message.messageId)
+        : message.messageId;
     if (retractId == null || retractId.isEmpty) {
       return;
     }
