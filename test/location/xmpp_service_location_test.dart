@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wimsy/location/device_location.dart';
 import 'package:wimsy/location/geoloc.dart';
 import 'package:wimsy/xmpp/xmpp_service.dart';
 import 'package:xmpp_stone/xmpp_stone.dart';
@@ -93,6 +94,75 @@ void main() {
       expect(sent, hasLength(6));
       expect(sent[2].buildXmlString(), contains('<lat>1.0</lat>'));
       expect(sent[5].buildXmlString(), isNot(contains('<lat>')));
+      service.dispose();
+    },
+  );
+
+  test('continuous sharing publishes immediately and reschedules', () async {
+    final service = XmppService();
+    var sent = 0;
+    service.setLocationTransportForTesting('tester@example.com', (iq) async {
+      sent++;
+      return fixtures.result(iq, groups: ['Friends']);
+    });
+    var acquireCalls = 0;
+    service.setContinuousLocationTestHooks(
+      acquire: () async {
+        acquireCalls++;
+        return DeviceLocationResult.success(
+          GeoLocation(lat: acquireCalls.toDouble()),
+        );
+      },
+    );
+    expect(service.isSharingLocationContinuously, isFalse);
+    final started = await service.startContinuousLocationSharing(
+      groups: ['Friends'],
+      foregroundInterval: const Duration(milliseconds: 20),
+      backgroundInterval: const Duration(minutes: 10),
+    );
+    expect(started, isTrue);
+    expect(service.isSharingLocationContinuously, isTrue);
+    expect(acquireCalls, 1);
+    expect(sent, greaterThan(0));
+
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(acquireCalls, greaterThan(1));
+
+    service.stopContinuousLocationSharing();
+    expect(service.isSharingLocationContinuously, isFalse);
+    final callsAfterStop = acquireCalls;
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(acquireCalls, callsAfterStop);
+    service.dispose();
+  });
+
+  test(
+    'continuous sharing uses the background interval while backgrounded',
+    () async {
+      final service = XmppService();
+      service.setLocationTransportForTesting('tester@example.com', (
+        iq,
+      ) async {
+        return fixtures.result(iq, groups: ['Friends']);
+      });
+      var acquireCalls = 0;
+      service.setContinuousLocationTestHooks(
+        acquire: () async {
+          acquireCalls++;
+          return DeviceLocationResult.success(GeoLocation(lat: 1));
+        },
+      );
+      service.setBackgroundMode(true);
+      await service.startContinuousLocationSharing(
+        groups: ['Friends'],
+        foregroundInterval: const Duration(milliseconds: 10),
+        backgroundInterval: const Duration(minutes: 10),
+      );
+      expect(acquireCalls, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      // Backgrounded, so the long interval must not have elapsed yet.
+      expect(acquireCalls, 1);
+      service.stopContinuousLocationSharing();
       service.dispose();
     },
   );

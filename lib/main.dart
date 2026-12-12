@@ -8682,6 +8682,7 @@ Future<void> _locationSharingDialog(
       .where((contact) => !contact.isBookmark && contact.groups.contains(group))
       .map((contact) => contact.displayName)
       .toList();
+  final wasSharing = service.isSharingLocationContinuously;
   final action = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
@@ -8691,7 +8692,10 @@ Future<void> _locationSharingDialog(
           'Add contacts to the Location group by editing each contact. '
           'The server controls access using that group and presence subscriptions. '
           'Current group members: ${members.isEmpty ? 'none' : members.join(', ')}.\n\n'
-          'Publish sends one precise location, not continuous updates. '
+          '${wasSharing ? 'Continuous sharing is on: ' : ''}'
+          'Starting publishes your location now, then keeps republishing it '
+          'automatically (about every 2 minutes while the app is open, every '
+          '10 minutes while backgrounded) until you stop. '
           'Stopping cannot erase locations already received or cached by others.',
         ),
       ),
@@ -8705,8 +8709,8 @@ Future<void> _locationSharingDialog(
           child: const Text('Stop sharing'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, 'publish'),
-          child: const Text('Publish location'),
+          onPressed: () => Navigator.pop(context, 'start'),
+          child: Text(wasSharing ? 'Update location now' : 'Start sharing'),
         ),
       ],
     ),
@@ -8714,22 +8718,10 @@ Future<void> _locationSharingDialog(
   if (action == null || !context.mounted) return;
   bool success;
   if (action == 'stop') {
+    service.stopContinuousLocationSharing();
     success = await service.stopLocation(groups: const [group]);
   } else {
-    final result = await DeviceLocation().acquire();
-    if (!context.mounted) return;
-    if (result.location == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Could not get a precise location: ${result.failure?.name ?? 'unavailable'}.',
-          ),
-        ),
-      );
-      return;
-    }
-    success = await service.publishLocation(
-      result.location!,
+    success = await service.startContinuousLocationSharing(
       groups: const [group],
     );
   }
@@ -8738,7 +8730,7 @@ Future<void> _locationSharingDialog(
     SnackBar(
       content: Text(
         success
-            ? 'Location ${action == 'stop' ? 'sharing stopped' : 'published'}.'
+            ? 'Location ${action == 'stop' ? 'sharing stopped' : 'sharing started'}.'
             : 'Location operation failed. The server must support roster-group PEP access and publish options.',
       ),
     ),

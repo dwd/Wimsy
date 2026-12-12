@@ -13,6 +13,7 @@ import 'package:xml/xml.dart' as xmlpkg;
 import 'package:xmpp_stone/xmpp_stone.dart';
 
 import '../deployment_defaults.dart';
+import '../location/device_location.dart';
 import '../location/geoloc.dart';
 import '../location/location_events.dart';
 import '../location/location_pep.dart';
@@ -200,6 +201,96 @@ class XmppService extends ChangeNotifier {
   /// Publishes an empty location; previously delivered locations remain exposed.
   Future<bool> stopLocation({required Iterable<String> groups}) =>
       _queueLocationOperation(GeoLocation(), groups);
+
+  // ── Continuous PEP location sharing ───────────────────────────────────────
+  //
+  // Once started, a fresh device fix is published immediately and then on a
+  // repeating schedule: a short interval while the app is in the foreground
+  // (the user is more likely to be moving/watching) and a longer interval
+  // while backgrounded, to save battery. The schedule self-reschedules on
+  // every tick so a foreground/background transition takes effect on the
+  // next publish rather than requiring a restart.
+  Timer? _continuousLocationTimer;
+  List<String> _continuousLocationGroups = const [];
+  Duration _continuousLocationForegroundInterval = const Duration(
+    minutes: 2,
+  );
+  Duration _continuousLocationBackgroundInterval = const Duration(
+    minutes: 10,
+  );
+  DeviceLocation _continuousLocationDevice = DeviceLocation();
+  Future<DeviceLocationResult> Function()? _continuousLocationAcquireForTesting;
+
+  /// Whether continuous PEP location sharing is currently active.
+  bool get isSharingLocationContinuously => _continuousLocationTimer != null;
+
+  /// Starts (or re-configures) continuous PEP location publishing: an
+  /// immediate fix is published, then fresh fixes are republished on a
+  /// foreground/background-aware schedule until [stopContinuousLocationSharing]
+  /// is called. Returns whether the first publish succeeded.
+  Future<bool> startContinuousLocationSharing({
+    required Iterable<String> groups,
+    Duration foregroundInterval = const Duration(minutes: 2),
+    Duration backgroundInterval = const Duration(minutes: 10),
+  }) async {
+    _continuousLocationGroups = groups.toList();
+    _continuousLocationForegroundInterval = foregroundInterval;
+    _continuousLocationBackgroundInterval = backgroundInterval;
+    final wasRunning = _continuousLocationTimer != null;
+    final success = await _publishContinuousLocationFix();
+    if (!wasRunning) {
+      notifyListeners();
+    }
+    _scheduleNextContinuousLocationPublish();
+    return success;
+  }
+
+  /// Stops continuous PEP location publishing. Does not retract or clear any
+  /// previously published location; call [stopLocation] separately for that.
+  void stopContinuousLocationSharing() {
+    if (_continuousLocationTimer == null) return;
+    _continuousLocationTimer?.cancel();
+    _continuousLocationTimer = null;
+    notifyListeners();
+  }
+
+  void _scheduleNextContinuousLocationPublish() {
+    _continuousLocationTimer?.cancel();
+    final interval = _backgroundMode
+        ? _continuousLocationBackgroundInterval
+        : _continuousLocationForegroundInterval;
+    _continuousLocationTimer = Timer(interval, () async {
+      await _publishContinuousLocationFix();
+      if (_continuousLocationTimer != null) {
+        _scheduleNextContinuousLocationPublish();
+      }
+    });
+  }
+
+  Future<bool> _publishContinuousLocationFix() async {
+    final acquire =
+        _continuousLocationAcquireForTesting ?? _continuousLocationDevice.acquire;
+    final result = await acquire();
+    final location = result.location;
+    if (location == null) return false;
+    return publishLocation(location, groups: _continuousLocationGroups);
+  }
+
+  @visibleForTesting
+  void setContinuousLocationTestHooks({
+    DeviceLocation? device,
+    Future<DeviceLocationResult> Function()? acquire,
+  }) {
+    if (device != null) _continuousLocationDevice = device;
+    _continuousLocationAcquireForTesting = acquire;
+  }
+
+  @override
+  void dispose() {
+    _continuousLocationTimer?.cancel();
+    _continuousLocationTimer = null;
+    super.dispose();
+  }
 
   Future<bool> _queueLocationOperation(
     GeoLocation location,
