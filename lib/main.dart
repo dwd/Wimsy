@@ -1345,6 +1345,25 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
     );
   }
 
+  /// Opens a live map of every contact currently sharing their location via
+  /// XEP-0080 PEP, keyed by display name. The screen itself listens to
+  /// [service] directly, so new/updated/stopped locations appear without
+  /// needing to reopen it.
+  Future<void> _openAllContactsLocationsMap(XmppService service) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => AllContactsLocationsMap(
+          locationsListenable: service,
+          labelsBuilder: () => {
+            for (final entry in service.currentLocations.entries)
+              if (entry.value.location != null)
+                service.displayNameFor(entry.key): entry.value.location!,
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildRosterPane(
     BuildContext context,
     XmppService service, {
@@ -1373,6 +1392,16 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                         icon: const Icon(Icons.person_search),
                         label: const Text('New Chat'),
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Semantics(
+                    identifier: 'contact-locations-map-button',
+                    child: IconButton.filledTonal(
+                      key: const Key('contact-locations-map-button'),
+                      onPressed: () => _openAllContactsLocationsMap(service),
+                      icon: const Icon(Icons.map_outlined),
+                      tooltip: 'Contact locations',
                     ),
                   ),
                 ],

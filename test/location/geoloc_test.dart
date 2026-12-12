@@ -69,4 +69,42 @@ void main() {
     expect(GeoLocation.fromXml(GeoLocation().toXml()).lat, isNull);
     expect(GeoLocation.fromXml(GeoLocation(lon: -180).toXml()).lon, -180);
   });
+
+  group('geoLocationFromUri', () {
+    test('parses a bare coordinate pair', () {
+      final location = geoLocationFromUri('geo:52.1,4.3');
+      expect(location, isNotNull);
+      expect(location!.lat, 52.1);
+      expect(location.lon, 4.3);
+      expect(location.accuracy, isNull);
+    });
+
+    test('parses the uncertainty parameter as accuracy', () {
+      final location = geoLocationFromUri('geo:52.1,4.3;u=10');
+      expect(location, isNotNull);
+      expect(location!.accuracy, 10);
+    });
+
+    test('ignores unrelated parameters and trims whitespace', () {
+      final location = geoLocationFromUri(' geo:-33.8,151.2;crs=wgs84;u=5 ');
+      expect(location, isNotNull);
+      expect(location!.lat, -33.8);
+      expect(location.lon, 151.2);
+      expect(location.accuracy, 5);
+    });
+
+    test('is case-insensitive about the scheme', () {
+      final location = geoLocationFromUri('GEO:10,20');
+      expect(location, isNotNull);
+      expect(location!.lat, 10);
+      expect(location.lon, 20);
+    });
+
+    test('rejects non-geo URIs and malformed coordinates', () {
+      expect(geoLocationFromUri('https://example.org'), isNull);
+      expect(geoLocationFromUri('geo:not-a-number,4.3'), isNull);
+      expect(geoLocationFromUri('geo:52.1'), isNull);
+      expect(geoLocationFromUri('geo:91,4.3'), isNull);
+    });
+  });
 }

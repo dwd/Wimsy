@@ -237,6 +237,38 @@ class GeoLocation {
       xml.XmlDocument.parse(toXmppElement().buildXmlString()).rootElement;
 }
 
+/// Parses an RFC 5870 `geo:` URI (e.g. `geo:52.1,4.3;u=10`) into a
+/// [GeoLocation]. Returns null if [uri] isn't a valid `geo:` URI with a
+/// parseable coordinate pair. Only latitude, longitude and the `u=`
+/// (uncertainty/accuracy) parameter are extracted; other parameters and
+/// altitude are ignored, since Conversations and similar clients only ever
+/// emit those two for plain-text location sharing.
+GeoLocation? geoLocationFromUri(String uri) {
+  final trimmed = uri.trim();
+  if (!trimmed.toLowerCase().startsWith('geo:')) return null;
+  final rest = trimmed.substring(4);
+  final parts = rest.split(';');
+  final coordinates = parts.first.split(',');
+  if (coordinates.length < 2) return null;
+  final lat = double.tryParse(coordinates[0].trim());
+  final lon = double.tryParse(coordinates[1].trim());
+  if (lat == null || lon == null) return null;
+  double? accuracy;
+  for (final param in parts.skip(1)) {
+    final equals = param.indexOf('=');
+    if (equals < 0) continue;
+    final name = param.substring(0, equals).trim().toLowerCase();
+    if (name == 'u') {
+      accuracy = double.tryParse(param.substring(equals + 1).trim());
+    }
+  }
+  try {
+    return GeoLocation(lat: lat, lon: lon, accuracy: accuracy);
+  } on ArgumentError {
+    return null;
+  }
+}
+
 // xs:decimal does not allow the exponent notation used by double.toString().
 String? _decimal(double? value) {
   if (value == null) return null;

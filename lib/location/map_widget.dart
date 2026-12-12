@@ -132,6 +132,32 @@ final _vectorTheme = const vt.ThemeReader().read({
   ],
 });
 
+/// Opens the expanded, full-screen map for a single [location], loading
+/// the user's saved MBTiles path preference. Used for `geo:` links shared
+/// as plain message text (e.g. by other XMPP clients that don't use
+/// XEP-0080), so tapping one shows Wimsy's own offline map rather than
+/// handing off to an external map application.
+Future<void> openLocationMap(
+  BuildContext context,
+  GeoLocation location, {
+  Map<String, GeoLocation> locations = const {},
+  String title = 'Shared location',
+}) async {
+  final prefs = await SharedPreferences.getInstance();
+  final path = prefs.getString('location_mbtiles_path') ?? defaultMapPath;
+  if (!context.mounted) return;
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (context) => _ExpandedLocationMap(
+        location: location,
+        locations: locations,
+        path: path,
+        title: title,
+      ),
+    ),
+  );
+}
+
 /// An offline map. Locations without both coordinates are omitted.
 class LocationMap extends StatefulWidget {
   const LocationMap({
@@ -210,7 +236,12 @@ class _LocationMapState extends State<LocationMap> {
         .where((location) => location.lat != null && location.lon != null)
         .map((location) => LatLng(location.lat!, location.lon!))
         .toList();
-    if (points.isEmpty) {
+    final labelPoints = widget.labels.values
+        .where((location) => location.lat != null && location.lon != null)
+        .map((location) => LatLng(location.lat!, location.lon!))
+        .toList();
+    final allPoints = [...points, ...labelPoints];
+    if (allPoints.isEmpty) {
       return const Center(child: Text('No coordinates available'));
     }
     final tiles = _tiles;
@@ -219,14 +250,24 @@ class _LocationMapState extends State<LocationMap> {
     if (tiles == null && vectorTiles == null) {
       return Center(
         child: Text(
-          'Offline map unavailable\n${points.first.latitude}, ${points.first.longitude}',
+          'Offline map unavailable\n${allPoints.first.latitude}, ${allPoints.first.longitude}',
           textAlign: TextAlign.center,
         ),
       );
     }
+    final cameraFit = allPoints.length > 1
+        ? CameraFit.coordinates(
+            coordinates: allPoints,
+            padding: const EdgeInsets.all(48),
+          )
+        : null;
     return FlutterMap(
       key: ValueKey(widget.path),
-      options: MapOptions(initialCenter: points.first, initialZoom: 13),
+      options: MapOptions(
+        initialCenter: allPoints.first,
+        initialZoom: 13,
+        initialCameraFit: cameraFit,
+      ),
       children: [
         if (tiles != null) TileLayer(tileProvider: tiles),
         if (vectorTiles != null)
@@ -294,12 +335,14 @@ class LocationMapPreview extends StatefulWidget {
     this.locations = const {},
     this.path = defaultMapPath,
     this.interactive = true,
+    this.title = 'Locations',
   });
 
   final GeoLocation location;
   final Map<String, GeoLocation> locations;
   final String path;
   final bool interactive;
+  final String title;
 
   @override
   State<LocationMapPreview> createState() => _LocationMapPreviewState();
@@ -327,6 +370,7 @@ class _LocationMapPreviewState extends State<LocationMapPreview> {
           location: widget.location,
           locations: widget.locations,
           path: _path ?? widget.path,
+          title: widget.title,
         ),
       ),
     );
@@ -361,10 +405,12 @@ class _ExpandedLocationMap extends StatefulWidget {
     required this.location,
     required this.locations,
     required this.path,
+    this.title = 'Locations',
   });
   final GeoLocation location;
   final Map<String, GeoLocation> locations;
   final String path;
+  final String title;
   @override
   State<_ExpandedLocationMap> createState() => _ExpandedLocationMapState();
 }
@@ -387,7 +433,7 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Locations'),
+      title: Text(widget.title),
       actions: [
         IconButton(
           onPressed: _selectMap,
@@ -415,4 +461,99 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
       ],
     ),
   );
+}
+
+/// A full-screen map showing every contact currently sharing their
+/// location via XEP-0080 PEP, updating live as [locationsListenable]
+/// changes. Unlike [LocationMapPreview], there is no single primary
+/// location: every entry in [locationsListenable] is rendered as an equally
+/// weighted, labeled marker, and the camera fits them all on open.
+class AllContactsLocationsMap extends StatefulWidget {
+  const AllContactsLocationsMap({
+    super.key,
+    required this.locationsListenable,
+    required this.labelsBuilder,
+    this.path = defaultMapPath,
+  });
+
+  /// Notifies this screen whenever the available locations may have
+  /// changed, so it re-reads [labelsBuilder].
+  final Listenable locationsListenable;
+
+  /// Supplies the current set of labeled locations; called again whenever
+  /// [locationsListenable] notifies.
+  final Map<String, GeoLocation> Function() labelsBuilder;
+  final String path;
+
+  @override
+  State<AllContactsLocationsMap> createState() =>
+      _AllContactsLocationsMapState();
+}
+
+class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
+  String? _path;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (mounted) {
+        setState(
+          () => _path = prefs.getString('location_mbtiles_path') ?? widget.path,
+        );
+      }
+    });
+  }
+
+  Future<void> _selectMap() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['mbtiles'],
+    );
+    final selected = result.isEmpty ? null : result.single.path;
+    if (selected == null || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('location_mbtiles_path', selected);
+    if (mounted) setState(() => _path = selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = _path ?? widget.path;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Contact locations'),
+        actions: [
+          IconButton(
+            onPressed: _selectMap,
+            icon: const Icon(Icons.folder_open),
+            tooltip: 'Select MBTiles',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (path.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(8),
+              child: Text(
+                'Select raster, Shortbread or OpenMapTiles vector MBTiles. Free Shortbread extracts are available at extract.bbbike.org.',
+              ),
+            ),
+          Expanded(
+            child: AnimatedBuilder(
+              animation: widget.locationsListenable,
+              builder: (context, child) {
+                return LocationMap(
+                  locations: const [],
+                  labels: widget.labelsBuilder(),
+                  path: path,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

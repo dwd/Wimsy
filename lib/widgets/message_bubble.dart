@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../av/call_session.dart';
 import '../encryption/encryption_backend.dart';
+import '../location/geoloc.dart';
 import '../location/map_widget.dart';
 import '../models/chat_message.dart';
 import '../xmpp/xmpp_service.dart';
@@ -343,6 +344,7 @@ class MessageBubble extends StatelessWidget {
                         : null,
                   ),
                   children: _linkifyText(
+                    context,
                     message.body,
                     theme.textTheme.bodyMedium?.copyWith(
                       color: textColor,
@@ -606,6 +608,7 @@ class MessageBubble extends StatelessWidget {
   }
 
   List<TextSpan> _linkifyText(
+    BuildContext context,
     String input,
     TextStyle? baseStyle,
     TextStyle? linkStyle,
@@ -632,12 +635,31 @@ class MessageBubble extends StatelessWidget {
       }
       final raw = input.substring(match.start, match.end);
       final normalized = _normalizeUrl(raw);
+      final geoLocation = normalized.toLowerCase().startsWith('geo:')
+          ? geoLocationFromUri(normalized)
+          : null;
       spans.add(
         TextSpan(
           text: raw,
           style: linkStyle ?? baseStyle,
           recognizer: TapGestureRecognizer()
             ..onTap = () async {
+              // Plain geo: URIs (e.g. shared by Conversations and other
+              // XMPP clients that don't use XEP-0080) open Wimsy's own
+              // offline map instead of handing off to an external app.
+              if (geoLocation != null) {
+                await openLocationMap(
+                  context,
+                  geoLocation,
+                  locations: {
+                    for (final entry in service.currentLocations.entries)
+                      if (entry.value.location != null)
+                        entry.key: entry.value.location!,
+                  },
+                  title: '$senderName location',
+                );
+                return;
+              }
               final uri = Uri.tryParse(normalized);
               if (uri == null) {
                 return;

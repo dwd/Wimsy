@@ -1,13 +1,20 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' as flutter_material;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wimsy/models/chat_message.dart';
 import 'package:wimsy/widgets/message_bubble.dart';
 import 'package:wimsy/xmpp/xmpp_service.dart';
 
 void main() {
-  testWidgets('location fallback opens its geo URI', (tester) async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('tapping a plain geo: link opens the internal offline map', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
     final service = XmppService();
     addTearDown(service.dispose);
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
@@ -24,6 +31,12 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        // The pushed internal map screen's AppBar is built with plain
+        // flutter/material widgets (see map_widget.dart), which resolves
+        // its own, distinct MaterialLocalizations type rather than
+        // material_ui's; both delegate sets are supplied so the whole
+        // widget tree (chat bubble + pushed map) can render.
+        localizationsDelegates: [flutter_material.DefaultMaterialLocalizations.delegate],
         home: Scaffold(
           body: MessageBubble(
             message: ChatMessage(
@@ -81,6 +94,10 @@ void main() {
     final caret = editable.getLocalRectForCaret(const TextPosition(offset: 23));
     await tester.tapAt(editable.localToGlobal(caret.center));
     await tester.pumpAndSettle();
-    expect(launch?.arguments['url'], 'geo:-12.5,0.0');
+
+    // The internal offline map opens instead of handing off to an external
+    // app, so url_launcher must never be invoked for a plain geo: link.
+    expect(launch, isNull);
+    expect(find.text('Alice location'), findsOneWidget);
   });
 }
