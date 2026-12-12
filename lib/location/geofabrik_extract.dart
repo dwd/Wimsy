@@ -14,7 +14,6 @@
 // most specific containing region and its ancestor chain, (2) walks that
 // chain from most to least specific looking for an available Shortbread
 // extract, and (3) downloads the matched extract to local storage.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -299,109 +298,183 @@ Future<String> downloadGeofabrikExtract(
   }
 }
 
-/// Acquires the device's current location, matches it against Geofabrik's
-/// region index, downloads the smallest matching Shortbread MBTiles extract
-/// (showing a progress dialog), and saves its path as the
-/// `location_mbtiles_path` preference used throughout the app's map screens.
-/// Reports failures via a [SnackBar]. Returns the downloaded file's local
-/// path on success, or null if the location couldn't be acquired, no
-/// Shortbread coverage was found, or the download failed.
-Future<String?> downloadGeofabrikExtractForCurrentLocation(
-  BuildContext context,
-) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final locationResult = await DeviceLocation().acquire();
-  final deviceLocation = locationResult.location;
-  if (deviceLocation?.lat == null || deviceLocation?.lon == null) {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Could not determine your current location'),
-      ),
-    );
-    return null;
+/// The stage a [GeofabrikDownloadManager] download is currently in.
+enum GeofabrikDownloadStage { locating, fetchingIndex, matching, downloading }
+
+/// A snapshot of an in-progress Geofabrik extract download, exposed by
+/// [GeofabrikDownloadManager.state] so any screen can render a progress
+/// indicator for it.
+class GeofabrikDownloadState {
+  const GeofabrikDownloadState({
+    required this.stage,
+    this.regionName,
+    this.received = 0,
+    this.total = -1,
+  });
+
+  final GeofabrikDownloadStage stage;
+  final String? regionName;
+  final int received;
+  final int total;
+
+  /// Fraction downloaded so far, or null if indeterminate (no stage
+  /// progress yet, or the server didn't report a `Content-Length`).
+  double? get fraction =>
+      stage == GeofabrikDownloadStage.downloading && total > 0
+      ? received / total
+      : null;
+
+  String get label {
+    switch (stage) {
+      case GeofabrikDownloadStage.locating:
+        return 'Finding your location\u2026';
+      case GeofabrikDownloadStage.fetchingIndex:
+        return 'Looking up available map regions\u2026';
+      case GeofabrikDownloadStage.matching:
+        return 'Looking for a map extract for ${regionName ?? 'your area'}\u2026';
+      case GeofabrikDownloadStage.downloading:
+        final mb = (received / (1024 * 1024)).toStringAsFixed(1);
+        final totalMb = total > 0
+            ? (total / (1024 * 1024)).toStringAsFixed(1)
+            : null;
+        final size = totalMb == null ? '$mb MB' : '$mb / $totalMb MB';
+        return 'Downloading map for ${regionName ?? 'your area'} ($size)';
+    }
   }
-  final lat = deviceLocation!.lat!;
-  final lon = deviceLocation.lon!;
+}
 
-  List<GeofabrikRegion> regions;
-  try {
-    regions = await fetchGeofabrikIndex();
-  } catch (e) {
-    messenger.showSnackBar(
-      SnackBar(content: Text('Failed to fetch Geofabrik region index: $e')),
-    );
-    return null;
+/// App-wide singleton tracking an in-progress Geofabrik extract download.
+///
+/// The download is a plain `Future` running on the Dart event loop, kicked
+/// off from [start] independently of any particular screen's [BuildContext]
+/// — so it keeps running (and [state] keeps updating) even if the screen
+/// that started it is closed. Any screen can watch [state] via a
+/// [ValueListenableBuilder] to show its own progress UI, and the result
+/// (success or failure) is additionally reported via [messenger] when the
+/// download finishes. Note this only survives navigation within the running
+/// app process; like any other in-app download, it does not survive the OS
+/// killing the app in the background.
+class GeofabrikDownloadManager {
+  GeofabrikDownloadManager._();
+  static final GeofabrikDownloadManager instance =
+      GeofabrikDownloadManager._();
+
+  /// Current state while a download is in progress, or null when idle.
+  final ValueNotifier<GeofabrikDownloadState?> state = ValueNotifier(null);
+
+  bool get isActive => state.value != null;
+
+  /// Acquires the device's current location, matches it against Geofabrik's
+  /// region index, downloads the smallest matching Shortbread MBTiles
+  /// extract, and saves its path as the `location_mbtiles_path` preference
+  /// used throughout the app's map screens. Does nothing if a download is
+  /// already in progress. Returns the downloaded file's local path on
+  /// success, or null if one was already running, the location couldn't be
+  /// acquired, no Shortbread coverage was found, or the download failed.
+  Future<String?> start(ScaffoldMessengerState messenger) async {
+    if (isActive) return null;
+    try {
+      state.value = const GeofabrikDownloadState(
+        stage: GeofabrikDownloadStage.locating,
+      );
+      final locationResult = await DeviceLocation().acquire();
+      final deviceLocation = locationResult.location;
+      if (deviceLocation?.lat == null || deviceLocation?.lon == null) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Could not determine your current location'),
+          ),
+        );
+        return null;
+      }
+      final lat = deviceLocation!.lat!;
+      final lon = deviceLocation.lon!;
+
+      state.value = const GeofabrikDownloadState(
+        stage: GeofabrikDownloadStage.fetchingIndex,
+      );
+      List<GeofabrikRegion> regions;
+      try {
+        regions = await fetchGeofabrikIndex();
+      } catch (e) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Failed to fetch Geofabrik region index: $e'),
+          ),
+        );
+        return null;
+      }
+
+      final chain = findGeofabrikRegionChain(regions, lat, lon);
+      if (chain.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not match your location to a Geofabrik region',
+            ),
+          ),
+        );
+        return null;
+      }
+
+      state.value = GeofabrikDownloadState(
+        stage: GeofabrikDownloadStage.matching,
+        regionName: chain.first.name,
+      );
+      (GeofabrikRegion, String)? match;
+      try {
+        match = await findGeofabrikShortbreadExtract(chain);
+      } catch (e) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Failed to look up a map extract: $e')),
+        );
+        return null;
+      }
+      if (match == null) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'No Shortbread map extract is published yet for ${chain.first.name}',
+            ),
+          ),
+        );
+        return null;
+      }
+      final (region, url) = match;
+
+      state.value = GeofabrikDownloadState(
+        stage: GeofabrikDownloadStage.downloading,
+        regionName: region.name,
+      );
+      String path;
+      try {
+        path = await downloadGeofabrikExtract(
+          url,
+          'geofabrik-${region.id.replaceAll('/', '-')}.mbtiles',
+          onProgress: (received, total) {
+            state.value = GeofabrikDownloadState(
+              stage: GeofabrikDownloadStage.downloading,
+              regionName: region.name,
+              received: received,
+              total: total,
+            );
+          },
+        );
+      } catch (e) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Failed to download map extract: $e')),
+        );
+        return null;
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('location_mbtiles_path', path);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Downloaded map for ${region.name}')),
+      );
+      return path;
+    } finally {
+      state.value = null;
+    }
   }
-
-  final chain = findGeofabrikRegionChain(regions, lat, lon);
-  if (chain.isEmpty) {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Could not match your location to a Geofabrik region'),
-      ),
-    );
-    return null;
-  }
-
-  (GeofabrikRegion, String)? match;
-  try {
-    match = await findGeofabrikShortbreadExtract(chain);
-  } catch (e) {
-    messenger.showSnackBar(
-      SnackBar(content: Text('Failed to look up a map extract: $e')),
-    );
-    return null;
-  }
-  if (match == null) {
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          'No Shortbread map extract is published yet for ${chain.first.name}',
-        ),
-      ),
-    );
-    return null;
-  }
-  final (region, url) = match;
-
-  final progress = ValueNotifier<double?>(null);
-  if (!context.mounted) return null;
-  unawaited(
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Downloading map for ${region.name}'),
-        content: ValueListenableBuilder<double?>(
-          valueListenable: progress,
-          builder: (context, value, child) =>
-              LinearProgressIndicator(value: value),
-        ),
-      ),
-    ),
-  );
-
-  String path;
-  try {
-    path = await downloadGeofabrikExtract(
-      url,
-      'geofabrik-${region.id.replaceAll('/', '-')}.mbtiles',
-      onProgress: (received, total) {
-        progress.value = total > 0 ? received / total : null;
-      },
-    );
-  } catch (e) {
-    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-    messenger.showSnackBar(
-      SnackBar(content: Text('Failed to download map extract: $e')),
-    );
-    return null;
-  }
-
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.setString('location_mbtiles_path', path);
-
-  if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-  messenger.showSnackBar(SnackBar(content: Text('Downloaded map for ${region.name}')));
-  return path;
 }

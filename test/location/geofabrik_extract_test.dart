@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -32,6 +33,66 @@ GeofabrikRegion _square({
 }
 
 void main() {
+  group('GeofabrikDownloadState', () {
+    test('reports an indeterminate fraction before downloading starts', () {
+      const state = GeofabrikDownloadState(
+        stage: GeofabrikDownloadStage.fetchingIndex,
+      );
+      expect(state.fraction, isNull);
+      expect(state.label, contains('map regions'));
+    });
+
+    test('reports a determinate fraction and byte counts while downloading', () {
+      const state = GeofabrikDownloadState(
+        stage: GeofabrikDownloadStage.downloading,
+        regionName: 'Liechtenstein',
+        received: 1024 * 1024,
+        total: 4 * 1024 * 1024,
+      );
+      expect(state.fraction, closeTo(0.25, 1e-9));
+      expect(state.label, contains('Liechtenstein'));
+      expect(state.label, contains('1.0 / 4.0 MB'));
+    });
+
+    test('reports an indeterminate fraction when total size is unknown', () {
+      const state = GeofabrikDownloadState(
+        stage: GeofabrikDownloadStage.downloading,
+        regionName: 'Liechtenstein',
+        received: 1024 * 1024,
+      );
+      expect(state.fraction, isNull);
+      expect(state.label, isNot(contains('/')));
+    });
+  });
+
+  group('GeofabrikDownloadManager', () {
+    testWidgets(
+      'start() is a no-op while a download is already in progress',
+      (tester) async {
+        final manager = GeofabrikDownloadManager.instance;
+        manager.state.value = const GeofabrikDownloadState(
+          stage: GeofabrikDownloadStage.downloading,
+        );
+        addTearDown(() => manager.state.value = null);
+
+        late ScaffoldMessengerState messenger;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) {
+                messenger = ScaffoldMessenger.of(context);
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+
+        final result = await manager.start(messenger);
+        expect(result, isNull);
+      },
+    );
+  });
+
   group('geofabrikRegionContains', () {
     test('is true for a point inside the polygon', () {
       final region = _square(

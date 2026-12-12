@@ -418,7 +418,30 @@ class _ExpandedLocationMap extends StatefulWidget {
 
 class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
   late String path = widget.path;
-  bool _downloading = false;
+  final _downloadManager = GeofabrikDownloadManager.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _downloadManager.state.addListener(_onDownloadStateChanged);
+  }
+
+  @override
+  void dispose() {
+    _downloadManager.state.removeListener(_onDownloadStateChanged);
+    super.dispose();
+  }
+
+  void _onDownloadStateChanged() {
+    // The download continues even after this screen is closed, but while
+    // it's open, reflect the latest file once it lands.
+    if (_downloadManager.state.value == null) {
+      SharedPreferences.getInstance().then((prefs) {
+        final updated = prefs.getString('location_mbtiles_path');
+        if (mounted && updated != null) setState(() => path = updated);
+      });
+    }
+  }
 
   Future<void> _selectMap() async {
     final result = await FilePicker.pickFiles(
@@ -433,55 +456,59 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
   }
 
   Future<void> _downloadMap() async {
-    setState(() => _downloading = true);
-    final downloaded = await downloadGeofabrikExtractForCurrentLocation(
-      context,
-    );
-    if (mounted) {
-      setState(() {
-        _downloading = false;
-        if (downloaded != null) path = downloaded;
-      });
-    }
+    await _downloadManager.start(ScaffoldMessenger.of(context));
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.title),
-      actions: [
-        IconButton(
-          onPressed: _downloading ? null : _downloadMap,
-          icon: const Icon(Icons.download),
-          tooltip: 'Download map for my location',
-        ),
-        IconButton(
-          onPressed: _selectMap,
-          icon: const Icon(Icons.folder_open),
-          tooltip: 'Select MBTiles',
-        ),
-      ],
-    ),
-    body: Column(
-      children: [
-        if (_downloading) const LinearProgressIndicator(),
-        if (path.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: Text(
-              'Download a free Shortbread map extract for your current location from Geofabrik using the download button above, or select a raster, Shortbread or OpenMapTiles vector MBTiles file manually (also available at extract.bbbike.org).',
-            ),
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<GeofabrikDownloadState?>(
+        valueListenable: _downloadManager.state,
+        builder: (context, downloadState, child) => Scaffold(
+          appBar: AppBar(
+            title: Text(widget.title),
+            actions: [
+              IconButton(
+                onPressed: downloadState == null ? _downloadMap : null,
+                icon: const Icon(Icons.download),
+                tooltip: 'Download map for my location',
+              ),
+              IconButton(
+                onPressed: _selectMap,
+                icon: const Icon(Icons.folder_open),
+                tooltip: 'Select MBTiles',
+              ),
+            ],
           ),
-        Expanded(
-          child: LocationMap(
-            locations: [widget.location],
-            labels: widget.locations,
-            path: path,
+          body: Column(
+            children: [
+              if (downloadState != null) ...[
+                LinearProgressIndicator(value: downloadState.fraction),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Text(downloadState.label),
+                ),
+              ],
+              if (path.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text(
+                    'Download a free Shortbread map extract for your current location from Geofabrik using the download button above, or select a raster, Shortbread or OpenMapTiles vector MBTiles file manually (also available at extract.bbbike.org).',
+                  ),
+                ),
+              Expanded(
+                child: LocationMap(
+                  locations: [widget.location],
+                  labels: widget.locations,
+                  path: path,
+                ),
+              ),
+            ],
           ),
         ),
-      ],
-    ),
-  );
+      );
 }
 
 /// A full-screen map showing every contact currently sharing their
@@ -513,11 +540,12 @@ class AllContactsLocationsMap extends StatefulWidget {
 
 class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
   String? _path;
-  bool _downloading = false;
+  final _downloadManager = GeofabrikDownloadManager.instance;
 
   @override
   void initState() {
     super.initState();
+    _downloadManager.state.addListener(_onDownloadStateChanged);
     SharedPreferences.getInstance().then((prefs) {
       if (mounted) {
         setState(
@@ -525,6 +553,23 @@ class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
         );
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _downloadManager.state.removeListener(_onDownloadStateChanged);
+    super.dispose();
+  }
+
+  void _onDownloadStateChanged() {
+    // The download continues even after this screen is closed, but while
+    // it's open, reflect the latest file once it lands.
+    if (_downloadManager.state.value == null) {
+      SharedPreferences.getInstance().then((prefs) {
+        final updated = prefs.getString('location_mbtiles_path');
+        if (mounted && updated != null) setState(() => _path = updated);
+      });
+    }
   }
 
   Future<void> _selectMap() async {
@@ -540,60 +585,63 @@ class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
   }
 
   Future<void> _downloadMap() async {
-    setState(() => _downloading = true);
-    final downloaded = await downloadGeofabrikExtractForCurrentLocation(
-      context,
-    );
-    if (mounted) {
-      setState(() {
-        _downloading = false;
-        if (downloaded != null) _path = downloaded;
-      });
-    }
+    await _downloadManager.start(ScaffoldMessenger.of(context));
   }
 
   @override
   Widget build(BuildContext context) {
     final path = _path ?? widget.path;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Contact locations'),
-        actions: [
-          IconButton(
-            onPressed: _downloading ? null : _downloadMap,
-            icon: const Icon(Icons.download),
-            tooltip: 'Download map for my location',
-          ),
-          IconButton(
-            onPressed: _selectMap,
-            icon: const Icon(Icons.folder_open),
-            tooltip: 'Select MBTiles',
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (_downloading) const LinearProgressIndicator(),
-          if (path.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(8),
-              child: Text(
-                'Download a free Shortbread map extract for your current location from Geofabrik using the download button above, or select a raster, Shortbread or OpenMapTiles vector MBTiles file manually (also available at extract.bbbike.org).',
+    return ValueListenableBuilder<GeofabrikDownloadState?>(
+      valueListenable: _downloadManager.state,
+      builder: (context, downloadState, child) => Scaffold(
+        appBar: AppBar(
+          title: const Text('Contact locations'),
+          actions: [
+            IconButton(
+              onPressed: downloadState == null ? _downloadMap : null,
+              icon: const Icon(Icons.download),
+              tooltip: 'Download map for my location',
+            ),
+            IconButton(
+              onPressed: _selectMap,
+              icon: const Icon(Icons.folder_open),
+              tooltip: 'Select MBTiles',
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            if (downloadState != null) ...[
+              LinearProgressIndicator(value: downloadState.fraction),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                child: Text(downloadState.label),
+              ),
+            ],
+            if (path.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text(
+                  'Download a free Shortbread map extract for your current location from Geofabrik using the download button above, or select a raster, Shortbread or OpenMapTiles vector MBTiles file manually (also available at extract.bbbike.org).',
+                ),
+              ),
+            Expanded(
+              child: AnimatedBuilder(
+                animation: widget.locationsListenable,
+                builder: (context, child) {
+                  return LocationMap(
+                    locations: const [],
+                    labels: widget.labelsBuilder(),
+                    path: path,
+                  );
+                },
               ),
             ),
-          Expanded(
-            child: AnimatedBuilder(
-              animation: widget.locationsListenable,
-              builder: (context, child) {
-                return LocationMap(
-                  locations: const [],
-                  labels: widget.labelsBuilder(),
-                  path: path,
-                );
-              },
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
