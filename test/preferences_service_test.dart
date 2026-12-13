@@ -79,6 +79,21 @@ void main() {
     });
   });
 
+  group('locationSharingActive', () {
+    test('defaults to false', () async {
+      final prefs = await load();
+      expect(prefs.locationSharingActive, isFalse);
+    });
+
+    test('round-trips true then false', () async {
+      final prefs = await load();
+      await prefs.setLocationSharingActive(true);
+      expect(prefs.locationSharingActive, isTrue);
+      await prefs.setLocationSharingActive(false);
+      expect(prefs.locationSharingActive, isFalse);
+    });
+  });
+
   group('videoInputId', () {
     test('defaults to null', () async {
       final prefs = await load();

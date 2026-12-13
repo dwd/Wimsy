@@ -46,6 +46,8 @@ import 'xmpp/security_label_policy.dart';
 import 'xmpp/vcard_utils.dart';
 import 'xmpp/xmpp_service.dart';
 import 'background/foreground_task_handler.dart';
+import 'background/housekeeping.dart';
+import 'background/periodic_wakeup.dart';
 import 'background/service_lifecycle.dart';
 import 'utils/graph_statistics.dart';
 import 'utils/display_layout.dart';
@@ -97,6 +99,9 @@ Future<void> main() async {
       Log.v(tag, message);
     }
   });
+  // Wires the real housekeeping implementation into the system-level wake-up
+  // timer registered below; see lib/background/periodic_wakeup.dart.
+  housekeepingRunner = runHousekeeping;
   final prefs = await PreferencesService.load();
   await _startApp(sentryEnabled: prefs.sentryOptIn, preferences: prefs);
 }
@@ -196,6 +201,13 @@ class _WimsyAppState extends State<WimsyApp> with WidgetsBindingObserver {
       _service.setIncomingRoomMessageHandler(_handleIncomingRoomMessage);
       _service.setIncomingCallHandler(_handleIncomingCallSession);
       _service.setCallSessionEndedHandler(_handleCallSessionEnded);
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        // System-level timer (Android WorkManager / iOS BGTaskScheduler)
+        // that wakes Wimsy up -- starting it if it isn't running -- to
+        // check for new messages and refresh shared location. See
+        // lib/background/periodic_wakeup.dart.
+        unawaited(registerPeriodicWakeup());
+      }
       if (!kIsWeb && Platform.isAndroid) {
         _service.startBackgroundService = () =>
             _backgroundServiceLifecycle.run(_startAndroidForegroundService);
@@ -8094,7 +8106,7 @@ class _PresenceMenu extends StatelessWidget {
                 );
                 break;
               case _PresenceAction.locationSharing:
-                await _locationSharingDialog(context, service);
+                await _locationSharingDialog(context, service, preferences);
                 break;
               case _PresenceAction.csiAuto:
                 service.setCsiOverrideMode(CsiOverrideMode.auto);
@@ -8676,6 +8688,7 @@ enum _PresenceAction {
 Future<void> _locationSharingDialog(
   BuildContext context,
   XmppService service,
+  PreferencesService preferences,
 ) async {
   const group = 'Location';
   final members = service.contacts
@@ -8720,10 +8733,12 @@ Future<void> _locationSharingDialog(
   if (action == 'stop') {
     service.stopContinuousLocationSharing();
     success = await service.stopLocation(groups: const [group]);
+    unawaited(preferences.setLocationSharingActive(false));
   } else {
     success = await service.startContinuousLocationSharing(
       groups: const [group],
     );
+    unawaited(preferences.setLocationSharingActive(success));
   }
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(

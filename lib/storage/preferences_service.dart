@@ -28,6 +28,7 @@ class PreferencesService {
   static const _lowBandwidthModeKey = 'wimsy_low_bandwidth_mode';
   static const _batteryOptimizationPromptShownKey =
       'wimsy_battery_optimization_prompt_shown';
+  static const _locationSharingActiveKey = 'wimsy_location_sharing_active';
 
   // ── Sentry opt-in ──────────────────────────────────────────────────────────
 
@@ -78,6 +79,21 @@ class PreferencesService {
 
   Future<void> setBatteryOptimizationPromptShown(bool value) =>
       _prefs.setBool(_batteryOptimizationPromptShownKey, value);
+
+  // ── Continuous location sharing ───────────────────────────────────────────
+  //
+  // Whether the user last turned on continuous XEP-0080 location sharing
+  // (see `_locationSharingDialog` in `main.dart`). `startContinuousLocationSharing`
+  // only re-publishes while the app process is alive, so this flag is what
+  // lets the periodic background housekeeping task (see
+  // `lib/background/housekeeping.dart`) know whether it should refresh the
+  // shared location after the OS wakes the app up from a killed state.
+
+  bool get locationSharingActive =>
+      _prefs.getBool(_locationSharingActiveKey) ?? false;
+
+  Future<void> setLocationSharingActive(bool value) =>
+      _prefs.setBool(_locationSharingActiveKey, value);
 
   // ── Keepalive/ping/reconnect timer tuning ─────────────────────────────────
   //

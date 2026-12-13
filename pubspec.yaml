@@ -51,6 +51,11 @@ dependencies:
   url_launcher: ^6.3.3
   flutter_local_notifications: ^23.0.0
   flutter_foreground_task: ^11.0.3
+  # System-level wake-up timer (Android WorkManager / iOS BGTaskScheduler)
+  # that periodically starts Wimsy -- even if the OS has fully killed the
+  # process -- to check for new messages and refresh shared location. See
+  # lib/background/periodic_wakeup.dart.
+  workmanager: ^0.10.0
   connectivity_plus: ^7.3.2
   file_picker: ^13.3.2
   flutter_map: ^8.2.0

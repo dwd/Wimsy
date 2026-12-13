@@ -55,5 +55,17 @@
 	<string>Allow Wimsy to access your location when you choose to share it.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Allow Wimsy to select a profile photo.</string>
+	<!-- System-level wake-up timer (see lib/background/periodic_wakeup.dart):
+	     lets iOS start Wimsy in the background, even if it was fully killed,
+	     to check for new messages and refresh shared location. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>im.wimsy.housekeeping</string>
+	</array>
 </dict>
 </plist>
