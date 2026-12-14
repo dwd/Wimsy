@@ -61,6 +61,7 @@ import 'muc_config.dart';
 import 'room_config.dart';
 import 'jid_discovery.dart';
 import 'chat_message_mutations.dart';
+import 'firebase_push_token_provider.dart';
 import 'pep_publish.dart';
 import 'push_notifications.dart';
 import 'message_intent_builder.dart';
@@ -473,11 +474,14 @@ class XmppService extends ChangeNotifier {
   bool _lowBandwidthMode = false;
   bool _networkOnline = true;
 
-  // XEP-0357: disabled by default since there's no bundled push backend
-  // (see `push_notifications.dart`); enabling it without a real
-  // [PushTokenProvider] configured is a no-op.
+  // XEP-0357: disabled by default. Even once enabled, the default
+  // [FirebasePushTokenProvider] below never touches the Firebase SDK
+  // unless the discovered push component hands us its own public
+  // Firebase project config over the wire (see `push_notifications.dart`),
+  // so there is still no bundled push project and nothing is initialized
+  // until a server actually offers credentials to register against.
   bool _pushNotificationsEnabled = false;
-  PushTokenProvider _pushTokenProvider = const NoopPushTokenProvider();
+  PushTokenProvider _pushTokenProvider = FirebasePushTokenProvider();
   Timer? _connectivityDebounceTimer;
   final Map<String, List<ChatMessage>> _messages = {};
   final Map<String, List<ChatMessage>> _roomMessages = {};
@@ -1785,11 +1789,15 @@ class XmppService extends ChangeNotifier {
   bool get pushNotificationsEnabled => _pushNotificationsEnabled;
 
   /// Enables/disables XEP-0357 push notifications. Flipping this to `true`
-  /// does nothing unless a real [PushTokenProvider] has also been
-  /// configured via [setPushTokenProvider] (the default
-  /// [NoopPushTokenProvider] always returns a null token, so
-  /// [PushNotificationManager.enable] is a no-op). If already connected,
-  /// immediately attempts to enable/disable with the push component.
+  /// discovers a push component and, by default, uses
+  /// [FirebasePushTokenProvider] to obtain a token -- but that provider
+  /// only initializes Firebase (and therefore only ever returns a
+  /// non-null token) once the discovered component hands us its own
+  /// server-supplied Firebase project config, so this remains a no-op
+  /// against servers that don't offer one unless a different
+  /// [PushTokenProvider] is configured via [setPushTokenProvider]. If
+  /// already connected, immediately attempts to enable/disable with the
+  /// push component.
   void setPushNotificationsEnabled(bool enabled) {
     if (_pushNotificationsEnabled == enabled) return;
     _pushNotificationsEnabled = enabled;
@@ -1801,9 +1809,11 @@ class XmppService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Configures the backend used to obtain push tokens (e.g. a real FCM
-  /// wrapper). Defaults to [NoopPushTokenProvider], which keeps push
-  /// notifications inert.
+  /// Configures the backend used to obtain push tokens. Defaults to
+  /// [FirebasePushTokenProvider], which only initializes Firebase once a
+  /// discovered push component hands us its own server-supplied Firebase
+  /// project config; pass [NoopPushTokenProvider] (or a custom backend) to
+  /// override this, e.g. to keep push notifications always inert.
   void setPushTokenProvider(PushTokenProvider provider) {
     _pushTokenProvider = provider;
   }

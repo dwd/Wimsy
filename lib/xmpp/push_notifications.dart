@@ -155,6 +155,17 @@ class FirebaseClientConfig {
   final String webApiKey;
   final String? appId;
   final String? projectId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FirebaseClientConfig &&
+      other.senderId == senderId &&
+      other.webApiKey == webApiKey &&
+      other.appId == appId &&
+      other.projectId == projectId;
+
+  @override
+  int get hashCode => Object.hash(senderId, webApiKey, appId, projectId);
 }
 
 /// Builds the XEP-0050 Ad-Hoc Command `execute` IQ used to request the
