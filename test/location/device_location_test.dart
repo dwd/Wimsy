@@ -44,6 +44,29 @@ class FakeProvider implements DeviceLocationProvider {
       speedAccuracy: 0,
     );
   }
+
+  LocationSettings? receivedSettings;
+
+  @override
+  Stream<Position> getPositionStream(LocationSettings locationSettings) {
+    fixes++;
+    receivedSettings = locationSettings;
+    if (error != null) return Stream.error(error!);
+    return Stream.value(
+      Position(
+        latitude: 52.5,
+        longitude: 13.4,
+        timestamp: DateTime.utc(2024, 2),
+        accuracy: 50,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      ),
+    );
+  }
 }
 
 void main() {
@@ -131,5 +154,69 @@ void main() {
     expect((await device.acquire()).failure, DeviceLocationFailure.timeout);
     provider.error = StateError('platform error');
     expect((await device.acquire()).failure, DeviceLocationFailure.unavailable);
+  });
+
+  group('acquireBalanced', () {
+    test(
+      'returns a fix from the position stream without requiring precise accuracy',
+      () async {
+        provider.accuracy = LocationAccuracyStatus.reduced;
+        final result = await device.acquireBalanced();
+        expect(result.failure, isNull);
+        expect(result.location!.lat, 52.5);
+        expect(result.location!.lon, 13.4);
+        expect(result.location!.accuracy, 50);
+        expect(provider.receivedSettings, isNotNull);
+        expect(
+          provider.receivedSettings!.accuracy,
+          continuousLocationAccuracy,
+        );
+        expect(
+          provider.receivedSettings!.distanceFilter,
+          continuousLocationMinDistanceMeters.round(),
+        );
+      },
+    );
+
+    test('requests permission when initially denied', () async {
+      provider.permission = LocationPermission.denied;
+      expect((await device.acquireBalanced()).location, isNotNull);
+      expect(provider.requests, 1);
+    });
+
+    test('reports disabled services without a fix', () async {
+      provider.enabled = false;
+      expect(
+        (await device.acquireBalanced()).failure,
+        DeviceLocationFailure.servicesDisabled,
+      );
+      expect(provider.fixes, 0);
+    });
+
+    test('reports permission denial', () async {
+      provider.permission = LocationPermission.denied;
+      provider.requestedPermission = LocationPermission.denied;
+      expect(
+        (await device.acquireBalanced()).failure,
+        DeviceLocationFailure.permissionDenied,
+      );
+    });
+
+    test('reports unsupported platforms without accessing the provider', () async {
+      final result = await DeviceLocation(
+        provider: provider,
+        supported: false,
+      ).acquireBalanced();
+      expect(result.failure, DeviceLocationFailure.unsupportedPlatform);
+      expect(provider.fixes, 0);
+    });
+
+    test('reports stream errors as unavailable', () async {
+      provider.error = StateError('platform error');
+      expect(
+        (await device.acquireBalanced()).failure,
+        DeviceLocationFailure.unavailable,
+      );
+    });
   });
 }
