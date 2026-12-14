@@ -13,6 +13,24 @@ const String pushNamespace = 'urn:xmpp:push:0';
 const String _discoItemsNamespace = 'http://jabber.org/protocol/disco#items';
 const String _discoInfoNamespace = 'http://jabber.org/protocol/disco#info';
 const String _dataFormNamespace = 'jabber:x:data';
+const String _adHocCommandsNamespace = 'http://jabber.org/protocol/commands';
+
+/// The XEP-0050 Ad-Hoc Command node a push component is expected to expose
+/// if it wants to hand out its *public* Firebase client config (Sender ID /
+/// Web API key) instead of requiring the client to bundle its own project
+/// credentials. This is an optional convention (see
+/// `doc/openfire-fcm-push-plugin.md`) a push component may or may not
+/// implement; if it doesn't, [PushNotificationManager.fetchFirebaseConfig]
+/// simply returns `null` and the client falls back to its own bundled
+/// Firebase project (if any).
+const String firebaseConfigCommandNode = 'urn:xmpp:push:0#firebase-config';
+
+/// Form field names used in the result form of [firebaseConfigCommandNode],
+/// per the same convention.
+const String firebaseSenderIdField = 'sender_id';
+const String firebaseWebApiKeyField = 'web_api_key';
+const String firebaseAppIdField = 'app_id';
+const String firebaseProjectIdField = 'project_id';
 
 /// The field name used inside the `<enable/>` data form to carry the push
 /// token. There is no single standardised field name for this in XEP-0357
@@ -32,7 +50,15 @@ const String pushTokenFormField = 'token';
 abstract class PushTokenProvider {
   /// Returns the current push token, or `null` if none is available yet
   /// (or push is disabled for this provider).
-  Future<String?> getToken();
+  ///
+  /// [firebaseConfig], when non-null, is the push component's own public
+  /// Firebase project config, fetched from the server via
+  /// [PushNotificationManager.fetchFirebaseConfig] (see
+  /// `doc/openfire-fcm-push-plugin.md`). A real FCM-backed provider should
+  /// prefer registering against this project (so it matches whatever
+  /// Firebase project the server-side relay forwards to) when provided,
+  /// and fall back to its own bundled project config otherwise.
+  Future<String?> getToken([FirebaseClientConfig? firebaseConfig]);
 
   /// Optionally emits a new token whenever the backend refreshes it.
   /// The default implementation never emits.
@@ -46,7 +72,8 @@ class NoopPushTokenProvider implements PushTokenProvider {
   const NoopPushTokenProvider();
 
   @override
-  Future<String?> getToken() async => null;
+  Future<String?> getToken([FirebaseClientConfig? firebaseConfig]) async =>
+      null;
 
   @override
   Stream<String> get tokenRefreshStream => const Stream.empty();
@@ -109,6 +136,80 @@ List<String> parseDiscoItemJids(IqStanza? discoItems) {
     }
   }
   return jids;
+}
+
+/// The *public* Firebase client config (never the private service-account
+/// key) handed out by a push component via [firebaseConfigCommandNode], so
+/// a client can initialize FCM against the *same* Firebase project the
+/// server-side relay forwards to, instead of requiring the client build to
+/// bundle its own Firebase project credentials.
+class FirebaseClientConfig {
+  const FirebaseClientConfig({
+    required this.senderId,
+    required this.webApiKey,
+    this.appId,
+    this.projectId,
+  });
+
+  final String senderId;
+  final String webApiKey;
+  final String? appId;
+  final String? projectId;
+}
+
+/// Builds the XEP-0050 Ad-Hoc Command `execute` IQ used to request the
+/// push component's public Firebase client config, per the optional
+/// convention documented in `doc/openfire-fcm-push-plugin.md`.
+IqStanza buildFirebaseConfigCommandIq(String pushJid, {String? id}) {
+  final iqStanza = IqStanza(id ?? AbstractStanza.getRandomId(), IqStanzaType.SET);
+  iqStanza.toJid = Jid.fromFullJid(pushJid);
+  final command = XmppElement()..name = 'command';
+  command.addAttribute(XmppAttribute('xmlns', _adHocCommandsNamespace));
+  command.addAttribute(XmppAttribute('node', firebaseConfigCommandNode));
+  command.addAttribute(XmppAttribute('action', 'execute'));
+  iqStanza.addChild(command);
+  return iqStanza;
+}
+
+/// Parses the result of [buildFirebaseConfigCommandIq] into a
+/// [FirebaseClientConfig]. Returns `null` if the response is missing, an
+/// error, or doesn't carry the expected `jabber:x:data` result form (e.g.
+/// because the push component doesn't implement this optional command at
+/// all, which is the common case for components that only relay tokens the
+/// client already obtained from its own bundled Firebase project).
+FirebaseClientConfig? parseFirebaseConfigCommandResult(IqStanza? result) {
+  if (result == null || result.type != IqStanzaType.RESULT) {
+    return null;
+  }
+  final command = result.getChild('command');
+  if (command == null ||
+      command.getAttribute('xmlns')?.value != _adHocCommandsNamespace) {
+    return null;
+  }
+  final form = command.getChild('x');
+  if (form == null || form.getAttribute('xmlns')?.value != _dataFormNamespace) {
+    return null;
+  }
+  final fields = <String, String>{};
+  for (final child in form.children) {
+    if (child.name != 'field') continue;
+    final variable = child.getAttribute('var')?.value;
+    final value = child.getChild('value')?.textValue;
+    if (variable != null && value != null) {
+      fields[variable] = value;
+    }
+  }
+  final senderId = fields[firebaseSenderIdField];
+  final webApiKey = fields[firebaseWebApiKeyField];
+  if (senderId == null || senderId.isEmpty || webApiKey == null || webApiKey.isEmpty) {
+    return null;
+  }
+  return FirebaseClientConfig(
+    senderId: senderId,
+    webApiKey: webApiKey,
+    appId: fields[firebaseAppIdField],
+    projectId: fields[firebaseProjectIdField],
+  );
 }
 
 /// Builds the `<iq type='get'><query xmlns='disco#items'/></iq>` stanza
@@ -241,19 +342,41 @@ class PushNotificationManager {
   /// when an `<enable/>` IQ was sent and acknowledged with a RESULT.
   /// Does nothing (and returns `false`) if either discovery or the token
   /// provider comes up empty, so this is safe to call speculatively.
+  ///
+  /// Before asking the token provider for a token, this also attempts
+  /// [fetchFirebaseConfig] against the discovered component and passes the
+  /// result along, so a real backend can register against the server's own
+  /// Firebase project if it offers one (see `fetchFirebaseConfig`).
   Future<bool> enable(String selfBareJid) async {
-    final token = await _tokenProvider.getToken();
-    if (token == null || token.isEmpty) {
-      return false;
-    }
     final candidate = await discoverPushService(selfBareJid);
     if (candidate == null) {
+      return false;
+    }
+    final firebaseConfig = await fetchFirebaseConfig(candidate.jid);
+    final token = await _tokenProvider.getToken(firebaseConfig);
+    if (token == null || token.isEmpty) {
       return false;
     }
     final response = await _sendIq(
       buildEnablePushIq(pushJid: candidate.jid, node: node, token: token),
     );
     return response != null && response.type == IqStanzaType.RESULT;
+  }
+
+  /// Asks the discovered push component [pushJid] for its public Firebase
+  /// client config via the optional [firebaseConfigCommandNode] Ad-Hoc
+  /// Command (see `doc/openfire-fcm-push-plugin.md`). This lets a push
+  /// component that owns its own Firebase project (e.g. a self-hosted
+  /// Openfire relay) hand that project's public config to the client, so
+  /// the client can register for a token against the *same* project the
+  /// relay forwards to, rather than requiring the app build to bundle its
+  /// own Firebase project credentials. Returns `null` if the component
+  /// doesn't implement this (optional) command, which simply means the
+  /// client should fall back to whichever Firebase project it already has
+  /// bundled, if any.
+  Future<FirebaseClientConfig?> fetchFirebaseConfig(String pushJid) async {
+    final response = await _sendIq(buildFirebaseConfigCommandIq(pushJid));
+    return parseFirebaseConfigCommandResult(response);
   }
 
   /// Sends `<disable/>` to the given push component [pushJid]. Returns

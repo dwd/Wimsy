@@ -269,8 +269,15 @@ class XmppService extends ChangeNotifier {
   }
 
   Future<bool> _publishContinuousLocationFix() async {
+    // Uses the balanced-power-accuracy fix (Android's FLP
+    // PRIORITY_BALANCED_POWER_ACCURACY with a 100m movement filter) rather
+    // than DeviceLocation.acquire()'s high-precision GPS fix: cheaper on
+    // battery for repeated polling and doesn't require precise-location
+    // permission, while still needing no more than the existing
+    // while-in-use/always permission already requested for one-shot shares.
     final acquire =
-        _continuousLocationAcquireForTesting ?? _continuousLocationDevice.acquire;
+        _continuousLocationAcquireForTesting ??
+        _continuousLocationDevice.acquireBalanced;
     final result = await acquire();
     final location = result.location;
     if (location == null) return false;
@@ -1812,7 +1819,11 @@ class XmppService extends ChangeNotifier {
   }
 
   /// Discovers a XEP-0357 push-capable component on the account's own
-  /// server and, if a non-null token is available, sends `<enable/>`.
+  /// server, optionally fetches that component's own public Firebase
+  /// project config (via an XEP-0050 Ad-Hoc Command — see
+  /// `doc/openfire-fcm-push-plugin.md`) so a self-hosted server can hand
+  /// out its own Firebase project instead of requiring the client to
+  /// bundle one, and, if a non-null token is available, sends `<enable/>`.
   /// Guarded by [_pushNotificationsEnabled] so this is always safe to call
   /// speculatively after connecting; a no-op when push is disabled, not
   /// connected, or no real token provider is configured.
@@ -1824,7 +1835,8 @@ class XmppService extends ChangeNotifier {
     final manager = _pushNotificationManager();
     final candidate = await manager.discoverPushService(selfJid);
     if (candidate == null) return;
-    final token = await _pushTokenProvider.getToken();
+    final firebaseConfig = await manager.fetchFirebaseConfig(candidate.jid);
+    final token = await _pushTokenProvider.getToken(firebaseConfig);
     if (token == null || token.isEmpty) return;
     final response = await _sendIqAndAwait(
       buildEnablePushIq(pushJid: candidate.jid, node: manager.node, token: token),

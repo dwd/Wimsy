@@ -162,18 +162,24 @@ void main() {
     });
 
     test('enable() is a no-op when the token provider returns null', () async {
-      var sendIqCalls = 0;
       final manager = PushNotificationManager(
         sendIq: (iq) async {
-          sendIqCalls++;
-          return _discoItemsResult(['push.example.com']);
+          if (iq.getChild('query')?.getAttribute('xmlns')?.value ==
+              'http://jabber.org/protocol/disco#items') {
+            return _discoItemsResult(['push.example.com']);
+          }
+          if (iq.getChild('query') != null) {
+            return _discoInfoResult([pushNamespace]);
+          }
+          // No handler implements the Firebase config command, and the
+          // <enable/> IQ should never be reached since the token is null.
+          return null;
         },
         tokenProvider: const NoopPushTokenProvider(),
       );
 
       final result = await manager.enable('user@example.com');
       expect(result, isFalse);
-      expect(sendIqCalls, 0);
     });
 
     test('enable() sends <enable/> once a push service and token are found', () async {
@@ -188,6 +194,10 @@ void main() {
           if (iq.getChild('query') != null) {
             return _discoInfoResult([pushNamespace]);
           }
+          if (iq.getChild('command') != null) {
+            // No Firebase config command support: no matching result.
+            return null;
+          }
           // The <enable/> IQ itself.
           return IqStanza(iq.id!, IqStanzaType.RESULT);
         },
@@ -200,7 +210,89 @@ void main() {
       final enable = enableIq.getChild('enable');
       expect(enable?.getAttribute('jid')?.value, 'push.example.com');
     });
+
+    test('fetchFirebaseConfig parses a result form into a FirebaseClientConfig', () async {
+      final manager = PushNotificationManager(
+        sendIq: (iq) async {
+          final iqResult = IqStanza(iq.id!, IqStanzaType.RESULT);
+          final command = XmppElement()..name = 'command';
+          command.addAttribute(
+            XmppAttribute('xmlns', 'http://jabber.org/protocol/commands'),
+          );
+          final form = XmppElement()..name = 'x';
+          form.addAttribute(XmppAttribute('xmlns', 'jabber:x:data'));
+          form.addChild(_formField(firebaseSenderIdField, '12345'));
+          form.addChild(_formField(firebaseWebApiKeyField, 'AIzaSy-fake'));
+          command.addChild(form);
+          iqResult.addChild(command);
+          return iqResult;
+        },
+        tokenProvider: const NoopPushTokenProvider(),
+      );
+
+      final config = await manager.fetchFirebaseConfig('push.example.com');
+      expect(config, isNotNull);
+      expect(config!.senderId, '12345');
+      expect(config.webApiKey, 'AIzaSy-fake');
+    });
+
+    test('fetchFirebaseConfig returns null when the component does not implement it', () async {
+      final manager = PushNotificationManager(
+        sendIq: (iq) async => null,
+        tokenProvider: const NoopPushTokenProvider(),
+      );
+
+      expect(await manager.fetchFirebaseConfig('push.example.com'), isNull);
+    });
+
+    test('enable() passes the fetched FirebaseClientConfig to the token provider', () async {
+      FirebaseClientConfig? receivedConfig;
+      final manager = PushNotificationManager(
+        sendIq: (iq) async {
+          if (iq.getChild('query')?.getAttribute('xmlns')?.value ==
+              'http://jabber.org/protocol/disco#items') {
+            return _discoItemsResult(['push.example.com']);
+          }
+          if (iq.getChild('query') != null) {
+            return _discoInfoResult([pushNamespace]);
+          }
+          if (iq.getChild('command') != null) {
+            final iqResult = IqStanza(iq.id!, IqStanzaType.RESULT);
+            final command = XmppElement()..name = 'command';
+            command.addAttribute(
+              XmppAttribute('xmlns', 'http://jabber.org/protocol/commands'),
+            );
+            final form = XmppElement()..name = 'x';
+            form.addAttribute(XmppAttribute('xmlns', 'jabber:x:data'));
+            form.addChild(_formField(firebaseSenderIdField, '999'));
+            form.addChild(_formField(firebaseWebApiKeyField, 'server-key'));
+            command.addChild(form);
+            iqResult.addChild(command);
+            return iqResult;
+          }
+          return IqStanza(iq.id!, IqStanzaType.RESULT);
+        },
+        tokenProvider: _RecordingTokenProvider((config) {
+          receivedConfig = config;
+        }),
+      );
+
+      final result = await manager.enable('user@example.com');
+      expect(result, isTrue);
+      expect(receivedConfig, isNotNull);
+      expect(receivedConfig!.senderId, '999');
+      expect(receivedConfig!.webApiKey, 'server-key');
+    });
   });
+}
+
+XmppElement _formField(String variable, String value) {
+  final field = XmppElement()..name = 'field';
+  field.addAttribute(XmppAttribute('var', variable));
+  final valueElement = XmppElement()..name = 'value';
+  valueElement.textValue = value;
+  field.addChild(valueElement);
+  return field;
 }
 
 class _FakeTokenProvider implements PushTokenProvider {
@@ -209,7 +301,23 @@ class _FakeTokenProvider implements PushTokenProvider {
   final String _token;
 
   @override
-  Future<String?> getToken() async => _token;
+  Future<String?> getToken([FirebaseClientConfig? firebaseConfig]) async =>
+      _token;
+
+  @override
+  Stream<String> get tokenRefreshStream => const Stream.empty();
+}
+
+class _RecordingTokenProvider implements PushTokenProvider {
+  _RecordingTokenProvider(this._onGetToken);
+
+  final void Function(FirebaseClientConfig? config) _onGetToken;
+
+  @override
+  Future<String?> getToken([FirebaseClientConfig? firebaseConfig]) async {
+    _onGetToken(firebaseConfig);
+    return 'recorded-token';
+  }
 
   @override
   Stream<String> get tokenRefreshStream => const Stream.empty();
