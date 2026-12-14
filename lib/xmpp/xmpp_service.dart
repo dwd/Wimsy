@@ -62,6 +62,7 @@ import 'room_config.dart';
 import 'jid_discovery.dart';
 import 'chat_message_mutations.dart';
 import 'pep_publish.dart';
+import 'push_notifications.dart';
 import 'message_intent_builder.dart';
 import 'message_location.dart';
 import 'message_stanza_parser.dart';
@@ -464,6 +465,12 @@ class XmppService extends ChangeNotifier {
   bool _backgroundMode = false;
   bool _lowBandwidthMode = false;
   bool _networkOnline = true;
+
+  // XEP-0357: disabled by default since there's no bundled push backend
+  // (see `push_notifications.dart`); enabling it without a real
+  // [PushTokenProvider] configured is a no-op.
+  bool _pushNotificationsEnabled = false;
+  PushTokenProvider _pushTokenProvider = const NoopPushTokenProvider();
   Timer? _connectivityDebounceTimer;
   final Map<String, List<ChatMessage>> _messages = {};
   final Map<String, List<ChatMessage>> _roomMessages = {};
@@ -1768,6 +1775,76 @@ class XmppService extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get pushNotificationsEnabled => _pushNotificationsEnabled;
+
+  /// Enables/disables XEP-0357 push notifications. Flipping this to `true`
+  /// does nothing unless a real [PushTokenProvider] has also been
+  /// configured via [setPushTokenProvider] (the default
+  /// [NoopPushTokenProvider] always returns a null token, so
+  /// [PushNotificationManager.enable] is a no-op). If already connected,
+  /// immediately attempts to enable/disable with the push component.
+  void setPushNotificationsEnabled(bool enabled) {
+    if (_pushNotificationsEnabled == enabled) return;
+    _pushNotificationsEnabled = enabled;
+    if (enabled) {
+      unawaited(_maybeEnablePush());
+    } else {
+      unawaited(_maybeDisablePush());
+    }
+    notifyListeners();
+  }
+
+  /// Configures the backend used to obtain push tokens (e.g. a real FCM
+  /// wrapper). Defaults to [NoopPushTokenProvider], which keeps push
+  /// notifications inert.
+  void setPushTokenProvider(PushTokenProvider provider) {
+    _pushTokenProvider = provider;
+  }
+
+  PushNotificationManager? _pushManager;
+  String? _lastEnabledPushJid;
+
+  PushNotificationManager _pushNotificationManager() {
+    return _pushManager ??= PushNotificationManager(
+      sendIq: _sendIqAndAwait,
+      tokenProvider: _pushTokenProvider,
+    );
+  }
+
+  /// Discovers a XEP-0357 push-capable component on the account's own
+  /// server and, if a non-null token is available, sends `<enable/>`.
+  /// Guarded by [_pushNotificationsEnabled] so this is always safe to call
+  /// speculatively after connecting; a no-op when push is disabled, not
+  /// connected, or no real token provider is configured.
+  Future<void> _maybeEnablePush() async {
+    final selfJid = _currentUserBareJid;
+    if (!_pushNotificationsEnabled || selfJid == null || !isConnected) {
+      return;
+    }
+    final manager = _pushNotificationManager();
+    final candidate = await manager.discoverPushService(selfJid);
+    if (candidate == null) return;
+    final token = await _pushTokenProvider.getToken();
+    if (token == null || token.isEmpty) return;
+    final response = await _sendIqAndAwait(
+      buildEnablePushIq(pushJid: candidate.jid, node: manager.node, token: token),
+    );
+    if (response != null && response.type == IqStanzaType.RESULT) {
+      _lastEnabledPushJid = candidate.jid;
+    }
+  }
+
+  /// Sends `<disable/>` to the last push component we successfully
+  /// `<enable/>`d, if any.
+  Future<void> _maybeDisablePush() async {
+    final pushJid = _lastEnabledPushJid;
+    if (pushJid == null || !isConnected) {
+      return;
+    }
+    await _pushNotificationManager().disable(pushJid);
+    _lastEnabledPushJid = null;
+  }
+
   void setCsiOverrideMode(CsiOverrideMode mode) {
     if (_csiOverrideMode == mode) {
       return;
@@ -2353,6 +2430,7 @@ class XmppService extends ChangeNotifier {
           // server could not retain on the resumed stream.
           _scheduleMamRecovery();
           _applyClientState();
+          unawaited(_maybeEnablePush());
           return;
         }
         if (state == XmppConnectionState.Ready) {
@@ -2432,6 +2510,7 @@ class XmppService extends ChangeNotifier {
           _scheduleVcardRecovery(_currentUserBareJid!);
           _sendInitialPresence();
           _applyClientState();
+          unawaited(_maybeEnablePush());
           if (!displayNamePublished && displayName.trim().isNotEmpty) {
             displayNamePublished = true;
             unawaited(updateSelfVcard(displayName: displayName));

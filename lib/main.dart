@@ -58,6 +58,7 @@ import 'widgets/chat_entry_header.dart';
 import 'widgets/encryption_selector.dart';
 import 'widgets/encryption_settings_screen.dart';
 import 'widgets/legacy_material_bridge.dart';
+import 'widgets/push_notifications_settings_screen.dart';
 import 'utils/xep0392_color.dart';
 import 'browser_reload.dart';
 import 'web_update_monitor.dart';
@@ -876,6 +877,9 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
     _loadMediaPreferences();
     widget.service.applyKeepaliveTuning(widget.preferences.keepaliveTuning);
     widget.service.setLowBandwidthMode(widget.preferences.lowBandwidthMode);
+    widget.service.setPushNotificationsEnabled(
+      widget.preferences.pushNotificationsEnabled,
+    );
   }
 
   Future<void> _seedRoster() async {
@@ -8091,6 +8095,16 @@ class _PresenceMenu extends StatelessWidget {
                   ),
                 );
                 break;
+              case _PresenceAction.pushNotificationsSettings:
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => PushNotificationsSettingsScreen(
+                      service: service,
+                      preferences: preferences,
+                    ),
+                  ),
+                );
+                break;
               case _PresenceAction.connectionLog:
                 await showDialog<void>(
                   context: context,
@@ -8250,6 +8264,10 @@ class _PresenceMenu extends StatelessWidget {
             const PopupMenuItem(
               value: _PresenceAction.encryptionSettings,
               child: Text('Encryption settings...'),
+            ),
+            const PopupMenuItem(
+              value: _PresenceAction.pushNotificationsSettings,
+              child: Text('Push notifications...'),
             ),
             const PopupMenuDivider(),
             PopupMenuItem(
@@ -8678,6 +8696,7 @@ enum _PresenceAction {
   simulateDisconnect,
   keepaliveSettings,
   encryptionSettings,
+  pushNotificationsSettings,
   connectionLog,
   pepExplorer,
   locationSharing,

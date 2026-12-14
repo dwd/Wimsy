@@ -275,6 +275,13 @@
     </doap:implements>
     <doap:implements>
       <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0357.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:note xml:lang="en">Client-side discovery (XEP-0030 disco#items/disco#info against the account's own server, looking for the urn:xmpp:push:0 feature) and &lt;enable/&gt;/&lt;disable/&gt; IQ support is implemented (see lib/xmpp/push_notifications.dart), gated behind an off-by-default settings toggle. No push token backend (e.g. Firebase Cloud Messaging) is bundled, so the &lt;enable/&gt; request's optional jabber:x:data form (carrying the token under a "token" field, per the convention used by Conversations/Dino-style deployments) is only sent once a real PushTokenProvider is wired in by the embedding application; the default NoopPushTokenProvider always returns no token, keeping push effectively disabled.</xmpp:note>
+      </xmpp:SupportedXep>
+    </doap:implements>
+    <doap:implements>
+      <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0359.html"/>
         <xmpp:status>complete</xmpp:status>
       </xmpp:SupportedXep>

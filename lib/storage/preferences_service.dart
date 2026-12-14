@@ -29,6 +29,8 @@ class PreferencesService {
   static const _batteryOptimizationPromptShownKey =
       'wimsy_battery_optimization_prompt_shown';
   static const _locationSharingActiveKey = 'wimsy_location_sharing_active';
+  static const _pushNotificationsEnabledKey =
+      'wimsy_push_notifications_enabled';
 
   // ── Sentry opt-in ──────────────────────────────────────────────────────────
 
@@ -94,6 +96,18 @@ class PreferencesService {
 
   Future<void> setLocationSharingActive(bool value) =>
       _prefs.setBool(_locationSharingActiveKey, value);
+
+  // ── Push notifications (XEP-0357) ─────────────────────────────────────────
+  //
+  // Whether the user has opted in to XEP-0357 push notifications. Defaults
+  // to off since there is no bundled push token backend (e.g. FCM) wired
+  // in by default -- see `lib/xmpp/push_notifications.dart`.
+
+  bool get pushNotificationsEnabled =>
+      _prefs.getBool(_pushNotificationsEnabledKey) ?? false;
+
+  Future<void> setPushNotificationsEnabled(bool value) =>
+      _prefs.setBool(_pushNotificationsEnabledKey, value);
 
   // ── Keepalive/ping/reconnect timer tuning ─────────────────────────────────
   //
