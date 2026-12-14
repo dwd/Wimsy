@@ -875,9 +875,72 @@ class XmppService extends ChangeNotifier {
       List.unmodifiable(_pendingRoomInvites.values);
 
   List<ContactEntry> get contacts {
-    final combined = <ContactEntry>[..._bookmarks, ..._contacts];
+    final combined = <ContactEntry>[
+      ..._bookmarks,
+      ..._contacts.where((entry) => !_isGhostInviteOnlyContact(entry)),
+    ];
     combined.sort(_contactSort);
     return List.unmodifiable(combined);
+  }
+
+  /// A room invitation (mediated or direct) is "resolved" once its room has
+  /// since actually been joined: the invite card it would otherwise show
+  /// forever (there's no expiry tracked for [_pendingRoomInvites], which is
+  /// in-memory only) no longer serves any purpose, since joining again is a
+  /// no-op and the real room chat already exists separately. A bookmark
+  /// alone isn't enough proof of acceptance (e.g. autojoin may have failed,
+  /// or the room was bookmarked on another device) - see [_isJoinedRoom].
+  bool _isResolvedInvite(ChatMessage message) {
+    final roomJid = message.inviteRoomJid;
+    if (roomJid == null || roomJid.isEmpty) {
+      return false;
+    }
+    return _isJoinedRoom(_bareJid(roomJid));
+  }
+
+  /// Whether [message] has any content worth rendering: either a resolved
+  /// invite always has nothing left to show (see [_isResolvedInvite]), or -
+  /// independently of invite status - a message with no body, attachment,
+  /// invite card, call card, webxdc widget or inline location is a
+  /// placeholder with nothing to display at all. The latter mainly catches
+  /// historical mediated-invite messages recorded before [_addMessage]
+  /// correctly threaded `inviteRoomJid` through to brand-new messages (see
+  /// its "new message" construction below): those were persisted with an
+  /// empty body and no invite metadata, rendering as a bare empty bubble.
+  bool _isDisplayableMessage(ChatMessage message) {
+    if (_isResolvedInvite(message)) {
+      return false;
+    }
+    return message.body.isNotEmpty ||
+        message.retracted ||
+        (message.oobUrl?.isNotEmpty ?? false) ||
+        (message.inviteRoomJid?.isNotEmpty ?? false) ||
+        (message.fileTransferId?.isNotEmpty ?? false) ||
+        message.isWebxdcWidget ||
+        (message.webxdcThreadId?.isNotEmpty ?? false) ||
+        message.callSid != null ||
+        message.location != null;
+  }
+
+  /// True for a non-roster contact (i.e. one that only exists because
+  /// [_ensureContact] was called for a received message, not because it's a
+  /// real roster entry) whose only stored messages are resolved room
+  /// invites (see [_isResolvedInvite]). Once those are filtered out of
+  /// [messagesFor], such a contact is left with an empty chat that serves
+  /// no purpose - e.g. a long-since-accepted mediated MUC invitation whose
+  /// inviter was never otherwise messaged - so it's hidden from the chat
+  /// list entirely. Contacts that have any other content, or that are real
+  /// roster entries, or that never had any messages (e.g. freshly added via
+  /// "New Chat"), are left untouched.
+  bool _isGhostInviteOnlyContact(ContactEntry contact) {
+    if (contact.subscriptionType != null) {
+      return false;
+    }
+    final raw = _messages[contact.jid];
+    if (raw == null || raw.isEmpty) {
+      return false;
+    }
+    return raw.every((m) => !_isDisplayableMessage(m));
   }
 
   String? get activeChatBareJid => _activeChatBareJid;
@@ -1317,7 +1380,8 @@ class XmppService extends ChangeNotifier {
   }
 
   List<ChatMessage> messagesFor(String bareJid) {
-    return List.unmodifiable(_messages[bareJid] ?? const []);
+    final raw = _messages[bareJid] ?? const [];
+    return List.unmodifiable(raw.where(_isDisplayableMessage));
   }
 
   List<ChatMessage> roomMessagesFor(String roomJid) {
@@ -12909,6 +12973,9 @@ class XmppService extends ChangeNotifier {
           oobUrl: oobUrl,
           oobDescription: oobDescription,
           rawXml: rawXml,
+          inviteRoomJid: inviteRoomJid,
+          inviteReason: inviteReason,
+          invitePassword: invitePassword,
           reactions: const {},
           replyToId: replyToId,
           replyToJid: replyToJid,
@@ -12952,6 +13019,9 @@ class XmppService extends ChangeNotifier {
       oobUrl: oobUrl,
       oobDescription: oobDescription,
       rawXml: rawXml,
+      inviteRoomJid: inviteRoomJid,
+      inviteReason: inviteReason,
+      invitePassword: invitePassword,
       reactions: const {},
       replyToId: replyToId,
       replyToJid: replyToJid,

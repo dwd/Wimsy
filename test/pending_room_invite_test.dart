@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wimsy/models/chat_message.dart';
 import 'package:wimsy/models/contact_entry.dart';
 import 'package:wimsy/xmpp/muc_invite.dart';
 import 'package:wimsy/xmpp/xmpp_service.dart';
@@ -112,6 +113,127 @@ void main() {
 
       expect(await service.acceptRoomInvite(room), isFalse);
       expect(service.pendingRoomInvites, hasLength(1));
+    },
+  );
+
+  test(
+    'a brand-new mediated invite is recorded with its invite card metadata, '
+    'not as an empty message',
+    () {
+      // Regression test: _addMessage used to never thread inviteRoomJid/
+      // inviteReason/invitePassword through to a *brand-new* ChatMessage
+      // (only the merge-into-an-existing-messageId path did), so a first-
+      // time mediated invitation was stored with an empty body and no
+      // invite metadata at all - rendering as a bare empty message bubble
+      // instead of an "Invitation to <room>" card.
+      final service = XmppService();
+      final stanza = MessageStanza('id1', MessageStanzaType.NORMAL);
+      service.handleMediatedInviteForTesting(
+        stanza,
+        MucMediatedInvite(
+          roomJid: room,
+          inviterJid: 'bob@example.com',
+          reason: 'join us',
+          password: 'pw',
+        ),
+      );
+
+      final message = service.messagesFor('bob@example.com').single;
+      expect(message.inviteRoomJid, room);
+      expect(message.inviteReason, 'join us');
+      expect(message.invitePassword, 'pw');
+    },
+  );
+
+  test(
+    'a long-since-accepted mediated invite stops showing as a message and '
+    'its leftover 1:1 chat disappears once the room is joined',
+    () {
+      // Regression test: previously an accepted mediated MUC invitation's
+      // message (stored with inviteRoomJid set, in the inviter's 1:1 chat)
+      // was never cleared, so it kept rendering an "Invitation to <room>"
+      // card forever - or, for messages predating that card, as an empty
+      // bubble - in a leftover 1:1 chat with the inviter that was never
+      // otherwise messaged.
+      final service = XmppService();
+      final stanza = MessageStanza('id1', MessageStanzaType.NORMAL);
+      service.handleMediatedInviteForTesting(
+        stanza,
+        MucMediatedInvite(roomJid: room, inviterJid: 'bob@example.com'),
+      );
+
+      // Before the room is joined, the invite message and its 1:1 chat with
+      // the inviter are both still visible.
+      expect(service.messagesFor('bob@example.com'), hasLength(1));
+      expect(
+        service.contacts.map((c) => c.jid),
+        contains('bob@example.com'),
+      );
+
+      service.markRoomJoinedForTesting(room);
+
+      // Once the invitation has been accepted (the room is joined), the
+      // resolved invite message is hidden and the now-empty leftover chat
+      // with the inviter no longer appears in the contact/chat list.
+      expect(service.messagesFor('bob@example.com'), isEmpty);
+      expect(
+        service.contacts.map((c) => c.jid),
+        isNot(contains('bob@example.com')),
+      );
+    },
+  );
+
+  test(
+    'a legacy, truly content-less message (predating invite metadata) is '
+    'hidden along with its otherwise-unmessaged contact',
+    () {
+      // Covers historical records stored by older app versions that never
+      // carried invite metadata at all: an empty body, no oobUrl, no
+      // attachment, nothing to render. Such a message is content-less
+      // regardless of _isResolvedInvite, so the message and its leftover
+      // contact should disappear just like a resolved invite does.
+      final service = XmppService();
+      service.seedMessages({
+        'carol@example.com': [
+          ChatMessage(
+            from: 'carol@example.com',
+            to: 'me@example.com',
+            body: '',
+            timestamp: DateTime(2020),
+            outgoing: false,
+          ),
+        ],
+      });
+
+      expect(service.messagesFor('carol@example.com'), isEmpty);
+      expect(
+        service.contacts.map((c) => c.jid),
+        isNot(contains('carol@example.com')),
+      );
+    },
+  );
+
+  test(
+    'a contact with real messages besides a resolved invite stays visible',
+    () {
+      final service = XmppService()
+        ..seedConnectedChatForTesting('bob@example.com');
+      final stanza = MessageStanza('id1', MessageStanzaType.NORMAL);
+      service.handleMediatedInviteForTesting(
+        stanza,
+        MucMediatedInvite(roomJid: room, inviterJid: 'bob@example.com'),
+      );
+      service.sendMessage(toBareJid: 'bob@example.com', text: 'hi there');
+
+      service.markRoomJoinedForTesting(room);
+
+      final messages = service.messagesFor('bob@example.com');
+      expect(messages, hasLength(1));
+      expect(messages.single.body, 'hi there');
+      expect(
+        service.contacts.map((c) => c.jid),
+        contains('bob@example.com'),
+      );
     },
   );
 }
