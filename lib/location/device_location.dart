@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'geoloc.dart';
+import 'significant_location_ios.dart';
 
 /// Reasons a foreground location fix could not be obtained.
 enum DeviceLocationFailure {
@@ -73,16 +74,23 @@ class _GeolocatorProvider implements DeviceLocationProvider {
 
 /// Obtains a single precise foreground fix; never starts background tracking.
 class DeviceLocation {
-  DeviceLocation({DeviceLocationProvider? provider, bool? supported})
-    : _provider = provider ?? _GeolocatorProvider(),
-      _supported =
-          supported ??
-          (!kIsWeb &&
-              (defaultTargetPlatform == TargetPlatform.android ||
-                  defaultTargetPlatform == TargetPlatform.iOS));
+  DeviceLocation({
+    DeviceLocationProvider? provider,
+    bool? supported,
+    SignificantLocationSource? significantLocationSource,
+  }) : _provider = provider ?? _GeolocatorProvider(),
+       _supported =
+           supported ??
+           (!kIsWeb &&
+               (defaultTargetPlatform == TargetPlatform.android ||
+                   defaultTargetPlatform == TargetPlatform.iOS)),
+       _significantLocationSource =
+           significantLocationSource ??
+           MethodChannelSignificantLocationSource();
 
   final DeviceLocationProvider _provider;
   final bool _supported;
+  final SignificantLocationSource _significantLocationSource;
 
   /// Requests permission only if needed. Reduced/approximate permission is not
   /// silently presented as a precise location. The timeout bounds acquisition.
@@ -158,6 +166,14 @@ class DeviceLocation {
   /// working (while the app or its foreground service is alive) without
   /// requesting the separate `ACCESS_BACKGROUND_LOCATION` permission needed
   /// for true background tracking.
+  ///
+  /// On iOS, this first tries `CLLocationManager`'s significant-location-change
+  /// service (see `SignificantLocationChannel.swift`/`significant_location_ios.dart`),
+  /// the direct equivalent of Android's balanced-power-accuracy FLP request --
+  /// it only wakes up on large (cell-tower-level) movements, so it is even
+  /// cheaper on battery than the standard-location fallback below. If it's
+  /// unsupported (e.g. simulator) or doesn't report a fix before [timeout],
+  /// this falls back to a standard-location fix via [AppleSettings].
   Future<DeviceLocationResult> acquireBalanced({
     Duration timeout = const Duration(seconds: 30),
   }) async {
@@ -186,6 +202,14 @@ class DeviceLocation {
         return const DeviceLocationResult.failure(
           DeviceLocationFailure.permissionDenied,
         );
+      }
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final significantFix = await _acquireFromSignificantLocationChange(
+          timeout,
+        );
+        if (significantFix != null) {
+          return DeviceLocationResult.success(significantFix);
+        }
       }
       final settings = defaultTargetPlatform == TargetPlatform.android
           ? AndroidSettings(
@@ -218,6 +242,20 @@ class DeviceLocation {
       return const DeviceLocationResult.failure(
         DeviceLocationFailure.unavailable,
       );
+    }
+  }
+
+  /// Attempts a fix via the native significant-location-change bridge;
+  /// returns `null` (never throws) if unsupported, denied, or no fix arrives
+  /// before [timeout], so callers can fall back to a standard-location fix.
+  Future<GeoLocation?> _acquireFromSignificantLocationChange(
+    Duration timeout,
+  ) async {
+    try {
+      if (!await _significantLocationSource.isSupported()) return null;
+      return await _significantLocationSource.requestFix(timeout);
+    } catch (_) {
+      return null;
     }
   }
 }

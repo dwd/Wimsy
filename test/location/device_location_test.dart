@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:wimsy/location/device_location.dart';
+import 'package:wimsy/location/geoloc.dart';
+import 'package:wimsy/location/significant_location_ios.dart';
 
 class FakeProvider implements DeviceLocationProvider {
   bool enabled = true;
@@ -66,6 +69,21 @@ class FakeProvider implements DeviceLocationProvider {
         speedAccuracy: 0,
       ),
     );
+  }
+}
+
+class FakeSignificantLocationSource implements SignificantLocationSource {
+  bool supported = true;
+  GeoLocation? fix;
+  int requests = 0;
+
+  @override
+  Future<bool> isSupported() async => supported;
+
+  @override
+  Future<GeoLocation?> requestFix(Duration timeout) async {
+    requests++;
+    return fix;
   }
 }
 
@@ -216,6 +234,67 @@ void main() {
       expect(
         (await device.acquireBalanced()).failure,
         DeviceLocationFailure.unavailable,
+      );
+    });
+
+    group('on iOS', () {
+      late FakeSignificantLocationSource significantLocationSource;
+      late DeviceLocation iosDevice;
+
+      setUp(() {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        significantLocationSource = FakeSignificantLocationSource();
+        iosDevice = DeviceLocation(
+          provider: provider,
+          supported: true,
+          significantLocationSource: significantLocationSource,
+        );
+      });
+
+      tearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+      });
+
+      test(
+        'prefers a significant-location-change fix over the position stream',
+        () async {
+          significantLocationSource.fix = GeoLocation(
+            lat: 48.8,
+            lon: 2.3,
+            accuracy: 500,
+            timestamp: DateTime.utc(2024, 3),
+          );
+          final result = await iosDevice.acquireBalanced();
+          expect(result.failure, isNull);
+          expect(result.location!.lat, 48.8);
+          expect(result.location!.lon, 2.3);
+          expect(significantLocationSource.requests, 1);
+          expect(provider.fixes, 0);
+        },
+      );
+
+      test(
+        'falls back to the position stream when unsupported',
+        () async {
+          significantLocationSource.supported = false;
+          final result = await iosDevice.acquireBalanced();
+          expect(result.failure, isNull);
+          expect(result.location!.lat, 52.5);
+          expect(significantLocationSource.requests, 0);
+          expect(provider.fixes, 1);
+        },
+      );
+
+      test(
+        'falls back to the position stream when no fix is reported',
+        () async {
+          significantLocationSource.fix = null;
+          final result = await iosDevice.acquireBalanced();
+          expect(result.failure, isNull);
+          expect(result.location!.lat, 52.5);
+          expect(significantLocationSource.requests, 1);
+          expect(provider.fixes, 1);
+        },
       );
     });
   });

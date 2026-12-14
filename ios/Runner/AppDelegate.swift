@@ -76,6 +76,7 @@ private func srvQueryCallback(
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private let channelName = "wimsy/dns"
+  private let significantLocationChannel = SignificantLocationChannel()
 
   override func application(
     _ application: UIApplication,
@@ -97,6 +98,7 @@ private func srvQueryCallback(
         }
         self?.resolveSrv(name: name, result: result)
       }
+      significantLocationChannel.register(with: controller.binaryMessenger)
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
