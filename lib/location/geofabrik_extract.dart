@@ -23,6 +23,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'device_location.dart';
+import 'geoloc.dart';
 
 const String geofabrikIndexUrl = 'https://download.geofabrik.de/index-v1.json';
 
@@ -343,6 +344,28 @@ class GeofabrikDownloadState {
   }
 }
 
+/// Picks the location to use for a Geofabrik lookup: the device's own fix if
+/// it has one, otherwise -- only when the device has no positioning support
+/// at all (e.g. Linux desktop) -- the location most recently published to
+/// our own account's XEP-0080/PEP node, since a device that publishes to it
+/// is assumed to travel with the user. Other failures (denied permission,
+/// disabled services, timeout, ...) are not papered over this way, since
+/// they don't necessarily mean the device can't ever get its own fix.
+@visibleForTesting
+GeoLocation? resolveGeofabrikLocation(
+  DeviceLocationResult result, {
+  GeoLocation? Function()? ownPepLocation,
+}) {
+  final deviceLocation = result.location;
+  if (deviceLocation?.lat != null && deviceLocation?.lon != null) {
+    return deviceLocation;
+  }
+  if (result.failure == DeviceLocationFailure.unsupportedPlatform) {
+    return ownPepLocation?.call();
+  }
+  return null;
+}
+
 /// App-wide singleton tracking an in-progress Geofabrik extract download.
 ///
 /// The download is a plain `Future` running on the Dart event loop, kicked
@@ -371,14 +394,27 @@ class GeofabrikDownloadManager {
   /// already in progress. Returns the downloaded file's local path on
   /// success, or null if one was already running, the location couldn't be
   /// acquired, no Shortbread coverage was found, or the download failed.
-  Future<String?> start(ScaffoldMessengerState messenger) async {
+  ///
+  /// If the device itself has no positioning support (e.g. Linux desktop),
+  /// [ownPepLocation] is consulted as a fallback: the location most recently
+  /// published to our own account's XEP-0080/PEP node, if any, since a
+  /// device that publishes to it is assumed to travel with the user.
+  Future<String?> start(
+    ScaffoldMessengerState messenger, {
+    GeoLocation? Function()? ownPepLocation,
+    @visibleForTesting Future<DeviceLocationResult> Function()? acquireForTesting,
+  }) async {
     if (isActive) return null;
     try {
       state.value = const GeofabrikDownloadState(
         stage: GeofabrikDownloadStage.locating,
       );
-      final locationResult = await DeviceLocation().acquire();
-      final deviceLocation = locationResult.location;
+      final acquire = acquireForTesting ?? DeviceLocation().acquire;
+      final locationResult = await acquire();
+      final deviceLocation = resolveGeofabrikLocation(
+        locationResult,
+        ownPepLocation: ownPepLocation,
+      );
       if (deviceLocation?.lat == null || deviceLocation?.lon == null) {
         messenger.showSnackBar(
           const SnackBar(

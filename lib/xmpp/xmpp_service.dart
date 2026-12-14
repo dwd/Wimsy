@@ -193,6 +193,17 @@ class XmppService extends ChangeNotifier {
   /// Current PEP locations, keyed by publisher bare JID. Not persisted.
   Map<String, LocationEvent> get currentLocations => _locationTracker.current;
 
+  /// The location most recently published to our own account's XEP-0080/PEP
+  /// node (by this device or another one signed in to the same account), if
+  /// any. Devices without their own positioning (e.g. Linux desktop) can use
+  /// this as a reasonable stand-in for "my location": a device that already
+  /// publishes to our own PEP node is assumed to travel with the user.
+  GeoLocation? get ownPepLocation {
+    final self = _currentUserBareJid;
+    if (self == null) return null;
+    return currentLocations[self]?.location;
+  }
+
   /// Publishes only after confirming the server's roster-group access policy.
   /// The node must already exist and support owner configuration and options.
   Future<bool> publishLocation(

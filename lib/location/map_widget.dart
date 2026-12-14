@@ -143,6 +143,7 @@ Future<void> openLocationMap(
   GeoLocation location, {
   Map<String, GeoLocation> locations = const {},
   String title = 'Shared location',
+  GeoLocation? Function()? ownPepLocation,
 }) async {
   final prefs = await SharedPreferences.getInstance();
   final path = prefs.getString('location_mbtiles_path') ?? defaultMapPath;
@@ -154,6 +155,7 @@ Future<void> openLocationMap(
         locations: locations,
         path: path,
         title: title,
+        ownPepLocation: ownPepLocation,
       ),
     ),
   );
@@ -337,6 +339,7 @@ class LocationMapPreview extends StatefulWidget {
     this.path = defaultMapPath,
     this.interactive = true,
     this.title = 'Locations',
+    this.ownPepLocation,
   });
 
   final GeoLocation location;
@@ -344,6 +347,11 @@ class LocationMapPreview extends StatefulWidget {
   final String path;
   final bool interactive;
   final String title;
+
+  /// Supplies our own account's most recently published XEP-0080/PEP
+  /// location, used by the expanded map's "download map for my location"
+  /// action when the device itself has no positioning support.
+  final GeoLocation? Function()? ownPepLocation;
 
   @override
   State<LocationMapPreview> createState() => _LocationMapPreviewState();
@@ -372,6 +380,7 @@ class _LocationMapPreviewState extends State<LocationMapPreview> {
           locations: widget.locations,
           path: _path ?? widget.path,
           title: widget.title,
+          ownPepLocation: widget.ownPepLocation,
         ),
       ),
     );
@@ -407,11 +416,13 @@ class _ExpandedLocationMap extends StatefulWidget {
     required this.locations,
     required this.path,
     this.title = 'Locations',
+    this.ownPepLocation,
   });
   final GeoLocation location;
   final Map<String, GeoLocation> locations;
   final String path;
   final String title;
+  final GeoLocation? Function()? ownPepLocation;
   @override
   State<_ExpandedLocationMap> createState() => _ExpandedLocationMapState();
 }
@@ -456,7 +467,10 @@ class _ExpandedLocationMapState extends State<_ExpandedLocationMap> {
   }
 
   Future<void> _downloadMap() async {
-    await _downloadManager.start(ScaffoldMessenger.of(context));
+    await _downloadManager.start(
+      ScaffoldMessenger.of(context),
+      ownPepLocation: widget.ownPepLocation,
+    );
   }
 
   @override
@@ -522,6 +536,7 @@ class AllContactsLocationsMap extends StatefulWidget {
     required this.locationsListenable,
     required this.labelsBuilder,
     this.path = defaultMapPath,
+    this.ownPepLocation,
   });
 
   /// Notifies this screen whenever the available locations may have
@@ -532,6 +547,11 @@ class AllContactsLocationsMap extends StatefulWidget {
   /// [locationsListenable] notifies.
   final Map<String, GeoLocation> Function() labelsBuilder;
   final String path;
+
+  /// Supplies our own account's most recently published XEP-0080/PEP
+  /// location, used by the "download map for my location" action when the
+  /// device itself has no positioning support.
+  final GeoLocation? Function()? ownPepLocation;
 
   @override
   State<AllContactsLocationsMap> createState() =>
@@ -585,7 +605,10 @@ class _AllContactsLocationsMapState extends State<AllContactsLocationsMap> {
   }
 
   Future<void> _downloadMap() async {
-    await _downloadManager.start(ScaffoldMessenger.of(context));
+    await _downloadManager.start(
+      ScaffoldMessenger.of(context),
+      ownPepLocation: widget.ownPepLocation,
+    );
   }
 
   @override

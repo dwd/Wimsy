@@ -53,6 +53,42 @@ void main() {
     service.dispose();
   });
 
+  test('ownPepLocation exposes our own account\'s published location', () {
+    final service = XmppService();
+    expect(service.ownPepLocation, isNull);
+    service.setLocationTransportForTesting('tester@example.com', (iq) async {
+      return fixtures.result(iq);
+    });
+    // A location published by another contact must not be mistaken for ours.
+    service.handleLocationStanzaForTesting(locationMessage('12'));
+    expect(service.ownPepLocation, isNull);
+
+    final ownMessage = MessageStanza('event', MessageStanzaType.NORMAL)
+      ..fromJid = Jid.fromFullJid('tester@example.com/desktop');
+    final event = XmppElement()..name = 'event';
+    event.addAttribute(
+      XmppAttribute('xmlns', 'http://jabber.org/protocol/pubsub#event'),
+    );
+    final items = XmppElement()..name = 'items';
+    items.addAttribute(XmppAttribute('node', geolocNamespace));
+    final item = XmppElement()..name = 'item';
+    item.addAttribute(XmppAttribute('id', 'current'));
+    final location = XmppElement()..name = 'geoloc';
+    location.addAttribute(XmppAttribute('xmlns', geolocNamespace));
+    location.addChild(
+      XmppElement()
+        ..name = 'lat'
+        ..textValue = '5',
+    );
+    item.addChild(location);
+    items.addChild(item);
+    event.addChild(items);
+    ownMessage.addChild(event);
+    service.handleLocationStanzaForTesting(ownMessage);
+    expect(service.ownPepLocation?.lat, 5);
+    service.dispose();
+  });
+
   test('rejects spoofed responses before publication', () async {
     final service = XmppService();
     var sent = 0;

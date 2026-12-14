@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:wimsy/location/device_location.dart';
 import 'package:wimsy/location/geofabrik_extract.dart';
+import 'package:wimsy/location/geoloc.dart';
 
 GeofabrikRegion _square({
   required String id,
@@ -89,6 +91,60 @@ void main() {
 
         final result = await manager.start(messenger);
         expect(result, isNull);
+      },
+    );
+
+  });
+
+  group('resolveGeofabrikLocation', () {
+    test('uses the device fix when one is available', () {
+      final location = resolveGeofabrikLocation(
+        DeviceLocationResult.success(GeoLocation(lat: 1, lon: 2)),
+        ownPepLocation: () => GeoLocation(lat: 47.14, lon: 9.52),
+      );
+      expect(location?.lat, 1);
+      expect(location?.lon, 2);
+    });
+
+    test(
+      'falls back to the own-account PEP location when the device has no '
+      'positioning support',
+      () {
+        final location = resolveGeofabrikLocation(
+          const DeviceLocationResult.failure(
+            DeviceLocationFailure.unsupportedPlatform,
+          ),
+          ownPepLocation: () => GeoLocation(lat: 47.14, lon: 9.52),
+        );
+        expect(location?.lat, 47.14);
+        expect(location?.lon, 9.52);
+      },
+    );
+
+    test(
+      'returns null when the device has no positioning support and no own '
+      'PEP location is known',
+      () {
+        final location = resolveGeofabrikLocation(
+          const DeviceLocationResult.failure(
+            DeviceLocationFailure.unsupportedPlatform,
+          ),
+          ownPepLocation: () => null,
+        );
+        expect(location, isNull);
+      },
+    );
+
+    test(
+      'does not fall back for failures other than unsupportedPlatform',
+      () {
+        final location = resolveGeofabrikLocation(
+          const DeviceLocationResult.failure(
+            DeviceLocationFailure.permissionDenied,
+          ),
+          ownPepLocation: () => GeoLocation(lat: 47.14, lon: 9.52),
+        );
+        expect(location, isNull);
       },
     );
   });

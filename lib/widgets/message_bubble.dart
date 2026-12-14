@@ -312,6 +312,7 @@ class MessageBubble extends StatelessWidget {
                       entry.key: entry.value.location!,
                 },
                 interactive: interactive && !isReplyPreview,
+                ownPepLocation: () => service.ownPepLocation,
               ),
               const SizedBox(height: 8),
             ],
@@ -657,6 +658,7 @@ class MessageBubble extends StatelessWidget {
                         entry.key: entry.value.location!,
                   },
                   title: '$senderName location',
+                  ownPepLocation: () => service.ownPepLocation,
                 );
                 return;
               }

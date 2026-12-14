@@ -1375,6 +1375,7 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
               if (entry.value.location != null)
                 service.displayNameFor(entry.key): entry.value.location!,
           },
+          ownPepLocation: () => service.ownPepLocation,
         ),
       ),
     );
@@ -2034,6 +2035,7 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
                               if (entry.value.location != null)
                                 entry.key: entry.value.location!,
                           },
+                          ownPepLocation: () => service.ownPepLocation,
                         ),
                         actions: [
                           TextButton(
@@ -2663,7 +2665,36 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
     if (confirmed != true) return;
     final result = await DeviceLocation().acquire();
     if (!mounted) return;
-    final location = result.location;
+    var location = result.location;
+    if (location == null &&
+        result.failure == DeviceLocationFailure.unsupportedPlatform) {
+      final ownPepLocation = widget.service.ownPepLocation;
+      if (ownPepLocation != null) {
+        final useOwn = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Use your published location?'),
+            content: const Text(
+              'This device has no location support. Share the location most '
+              'recently published to your own account instead? It may be '
+              'stale and was published by another of your devices.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Share'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (useOwn == true) location = ownPepLocation;
+      }
+    }
     if (location == null) {
       _showSnack(
         'Could not get a precise location: ${result.failure?.name ?? 'unavailable'}.',
