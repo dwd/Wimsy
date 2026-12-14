@@ -58,10 +58,15 @@
 	<!-- System-level wake-up timer (see lib/background/periodic_wakeup.dart):
 	     lets iOS start Wimsy in the background, even if it was fully killed,
 	     to check for new messages and refresh shared location. -->
+	<!-- "remote-notification" lets APNs/FCM silent/data pushes (XEP-0357,
+	     see lib/xmpp/firebase_push_token_provider.dart) wake the app in
+	     the background to fetch new messages when the server-supplied
+	     Firebase project is actually in use. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
 		<string>processing</string>
+		<string>remote-notification</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>

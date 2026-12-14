@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 import dnssd
 
 private final class SrvQueryContext {
@@ -100,6 +101,19 @@ private func srvQueryCallback(
       }
       significantLocationChannel.register(with: controller.binaryMessenger)
     }
+
+    // XEP-0357 push (see lib/xmpp/firebase_push_token_provider.dart): request
+    // notification permission and register for remote notifications so the
+    // OS hands us an APNs device token. firebase_messaging automatically
+    // forwards that token to FCM once a server-supplied Firebase project is
+    // actually in use; until then this is harmless (no token is obtained
+    // from a project we don't bundle).
+    UNUserNotificationCenter.current().delegate = self
+    UNUserNotificationCenter.current().requestAuthorization(
+      options: [.alert, .badge, .sound]
+    ) { _, _ in }
+    application.registerForRemoteNotifications()
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
