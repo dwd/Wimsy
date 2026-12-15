@@ -236,4 +236,49 @@ void main() {
       );
     },
   );
+
+  test(
+    'isDisplayableMessage flags resolved invites and legacy empty messages '
+    'as non-displayable, so notification dispatch can skip them',
+    () {
+      // Regression test for the periodic-renotification bug: a resolved
+      // invite (or a legacy content-less message) is hidden from the chat
+      // UI entirely, so the user can never open it to mark it read - it
+      // would otherwise stay "unseen" forever and main.dart's
+      // _handleIncomingMessage would keep re-firing a notification for it
+      // on every reconnect/MAM replay. isDisplayableMessage is the public
+      // hook main.dart uses to suppress that.
+      final service = XmppService();
+      final stanza = MessageStanza('id1', MessageStanzaType.NORMAL);
+      service.handleMediatedInviteForTesting(
+        stanza,
+        MucMediatedInvite(roomJid: room, inviterJid: 'bob@example.com'),
+      );
+      final invite = service.messagesFor('bob@example.com').single;
+      expect(service.isDisplayableMessage(invite), isTrue);
+
+      service.markRoomJoinedForTesting(room);
+      // Same message object: only the room's join state changed, which is
+      // what _isResolvedInvite (and so isDisplayableMessage) re-evaluates.
+      expect(service.isDisplayableMessage(invite), isFalse);
+
+      final legacyEmpty = ChatMessage(
+        from: 'carol@example.com',
+        to: 'me@example.com',
+        body: '',
+        timestamp: DateTime(2020),
+        outgoing: false,
+      );
+      expect(service.isDisplayableMessage(legacyEmpty), isFalse);
+
+      final normal = ChatMessage(
+        from: 'carol@example.com',
+        to: 'me@example.com',
+        body: 'hi there',
+        timestamp: DateTime(2020),
+        outgoing: false,
+      );
+      expect(service.isDisplayableMessage(normal), isTrue);
+    },
+  );
 }

@@ -933,6 +933,13 @@ class XmppService extends ChangeNotifier {
         message.location != null;
   }
 
+  /// Public wrapper around [_isDisplayableMessage] for callers outside this
+  /// class (e.g. notification dispatch in `main.dart`) that need to know
+  /// whether a message has any content worth surfacing to the user - either
+  /// in the chat UI or as a push notification. See [_isDisplayableMessage]
+  /// and [_isResolvedInvite] for what "no content" covers.
+  bool isDisplayableMessage(ChatMessage message) => _isDisplayableMessage(message);
+
   /// True for a non-roster contact (i.e. one that only exists because
   /// [_ensureContact] was called for a received message, not because it's a
   /// real roster entry) whose only stored messages are resolved room

@@ -383,6 +383,19 @@ class _WimsyAppState extends State<WimsyApp> with WidgetsBindingObserver {
       );
       return;
     }
+    if (!_service.isDisplayableMessage(message)) {
+      // A resolved invite (its room has since been joined) or a legacy
+      // content-less message has nothing to show in the chat UI, and - since
+      // it's hidden from the chat, the user can never open it to mark it
+      // read - it would otherwise stay "unseen" forever and keep re-firing
+      // this notification on every reconnect/MAM replay. See
+      // XmppService.isDisplayableMessage.
+      debugPrint(
+        'NewMsg[DM] _handleIncomingMessage: suppressed by isDisplayableMessage '
+        'chat=$bareJid messageId=${message.messageId}',
+      );
+      return;
+    }
     debugPrint(
       'NewMsg[DM] _handleIncomingMessage: showing notification for '
       'chat=$bareJid messageId=${message.messageId}',
