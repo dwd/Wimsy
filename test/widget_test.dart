@@ -18,6 +18,7 @@ import 'package:wimsy/login_screen.dart';
 import 'package:wimsy/login_link.dart';
 import 'package:wimsy/main.dart';
 import 'package:wimsy/models/chat_message.dart';
+import 'package:wimsy/models/contact_entry.dart';
 import 'package:wimsy/models/room_entry.dart';
 import 'package:wimsy/notifications/notification_service.dart';
 import 'package:wimsy/storage/preferences_service.dart';
@@ -64,16 +65,24 @@ class _FakeFilePickerPlatform extends FilePickerPlatform {
 }
 
 class _SuggestionXmppService extends XmppService {
-  _SuggestionXmppService({this.unknownFallback = false, this.suggestions});
+  _SuggestionXmppService({
+    this.unknownFallback = false,
+    this.suggestions,
+    this.contactsOverride,
+  });
 
   final bool unknownFallback;
   final List<JidSuggestion>? suggestions;
+  final List<ContactEntry>? contactsOverride;
   bool? lastExcludeRosterContacts;
   int suggestionCalls = 0;
   int discoveryCalls = 0;
 
   @override
   String? get currentUserBareJid => 'me@example.com';
+
+  @override
+  List<ContactEntry> get contacts => contactsOverride ?? super.contacts;
 
   @override
   Future<List<JidSuggestion>> suggestLocalJids(
@@ -529,6 +538,65 @@ void main() {
     await tester.pump();
 
     expect(service.lastExcludeRosterContacts, isTrue);
+  });
+
+  testWidgets('New Chat surfaces matching existing chats to reopen them', (
+    WidgetTester tester,
+  ) async {
+    final service = _SuggestionXmppService(
+      contactsOverride: [
+        ContactEntry(jid: 'alice@example.com', name: 'Alice Example'),
+        ContactEntry(
+          jid: 'room@conference.example.com',
+          name: 'Team Room',
+          isBookmark: true,
+        ),
+        ContactEntry(jid: 'bob@example.com', name: 'Bob Example'),
+      ],
+    );
+    dynamic result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await showDialog<dynamic>(
+                context: context,
+                builder: (_) => addByJidDialogForTesting(service),
+              );
+            },
+            child: const Text('Open dialog'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open dialog'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'alice');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(find.text('Existing chats'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('add-by-jid-existing-alice@example.com')),
+        matching: find.text('Alice Example'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Bob Example'), findsNothing);
+    expect(find.text('Team Room'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const Key('add-by-jid-existing-alice@example.com')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(result, isNotNull);
+    expect(result.openExisting, isTrue);
+    expect(result.jid, 'alice@example.com');
+    expect(result.isRoom, isFalse);
   });
 
   testWidgets('New Chat type filter starts empty and prioritizes matches', (

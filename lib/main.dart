@@ -5297,6 +5297,10 @@ class _WimsyHomeState extends State<WimsyHome> with WidgetsBindingObserver {
     if (result == null) {
       return;
     }
+    if (result.openExisting) {
+      widget.service.selectChat(result.jid);
+      return;
+    }
     if (result.isRoom) {
       final nick = result.nick!;
       widget.service.joinRoom(
@@ -6856,6 +6860,7 @@ class _AddByJidResult {
     this.nick,
     this.password,
     this.roomName,
+    this.openExisting = false,
   });
 
   final String jid;
@@ -6863,6 +6868,11 @@ class _AddByJidResult {
   final String? nick;
   final String? password;
   final String? roomName;
+
+  /// When true, [jid] already has a chat (roster contact or bookmarked
+  /// room): the dialog should just open it rather than adding/joining it
+  /// again. See [_AddByJidDialogState._existingMatches].
+  final bool openExisting;
 }
 
 class _AddByJidDialog extends StatefulWidget {
@@ -6893,6 +6903,7 @@ class _AddByJidDialogState extends State<_AddByJidDialog> {
   String? _discoveredName;
   String? _discoveredRoomNamePrefill;
   List<JidSuggestion> _suggestions = const [];
+  List<ContactEntry> _existingMatches = const [];
   _AddTargetType? _selectedType;
 
   @override
@@ -6913,10 +6924,30 @@ class _AddByJidDialogState extends State<_AddByJidDialog> {
     super.dispose();
   }
 
+  /// Roster contacts and room bookmarks (see [XmppService.contacts]) whose
+  /// JID or display name contains [term], so the New Chat dialog also acts
+  /// as a quick way to find and reopen an existing chat instead of only
+  /// adding new ones.
+  List<ContactEntry> _searchExistingChats(String term) {
+    final query = term.toLowerCase();
+    if (query.isEmpty) {
+      return const [];
+    }
+    return widget.service.contacts
+        .where(
+          (contact) =>
+              contact.jid.toLowerCase().contains(query) ||
+              (contact.name?.toLowerCase().contains(query) ?? false),
+        )
+        .take(5)
+        .toList(growable: false);
+  }
+
   void _handleJidChanged() {
     final raw = _jidController.text.trim();
     final normalized = _normalizeJid(raw);
     final token = ++_discoveryToken;
+    final existingMatches = _searchExistingChats(raw);
     _manualTypeOverride = false;
     _discoveryDebounce?.cancel();
     if (raw.isEmpty) {
@@ -6926,6 +6957,7 @@ class _AddByJidDialogState extends State<_AddByJidDialog> {
         _discoveredName = null;
         _jidError = null;
         _suggestions = const [];
+        _existingMatches = existingMatches;
         _selectedType = null;
       });
       return;
@@ -6936,6 +6968,7 @@ class _AddByJidDialogState extends State<_AddByJidDialog> {
           _discovering = true;
           _jidError = null;
           _discoveryMessage = 'Finding local matches...';
+          _existingMatches = existingMatches;
         });
         _discoveryDebounce = Timer(const Duration(milliseconds: 350), () async {
           final suggestions = await widget.service.suggestLocalJids(
@@ -6959,6 +6992,7 @@ class _AddByJidDialogState extends State<_AddByJidDialog> {
         _discoveredName = null;
         _jidError = 'Enter a valid JID.';
         _suggestions = const [];
+        _existingMatches = existingMatches;
       });
       return;
     }
@@ -6967,6 +7001,7 @@ class _AddByJidDialogState extends State<_AddByJidDialog> {
       _discovering = true;
       _discoveryMessage = 'Checking...';
       _suggestions = const [];
+      _existingMatches = existingMatches;
     });
     _discoveryDebounce = Timer(const Duration(milliseconds: 500), () async {
       final result = await widget.service.discoverJidKind(normalized);
@@ -7140,6 +7175,46 @@ class _AddByJidDialogState extends State<_AddByJidDialog> {
                 autofocus: true,
               ),
             ),
+            if (_existingMatches.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Existing chats',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              ..._existingMatches.map(
+                (contact) => ListTile(
+                  key: Key('add-by-jid-existing-${contact.jid}'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    contact.isBookmark
+                        ? Icons.meeting_room_outlined
+                        : Icons.person_outline,
+                  ),
+                  title: Text(
+                    contact.name?.isNotEmpty == true
+                        ? contact.name!
+                        : contact.jid,
+                  ),
+                  subtitle: contact.name?.isNotEmpty == true
+                      ? Text(contact.jid)
+                      : null,
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).pop(
+                    _AddByJidResult(
+                      jid: contact.jid,
+                      isRoom: contact.isBookmark,
+                      openExisting: true,
+                    ),
+                  ),
+                ),
+              ),
+            ],
             if (visibleSuggestions.isNotEmpty)
               ...visibleSuggestions.map(
                 (suggestion) => ListTile(
